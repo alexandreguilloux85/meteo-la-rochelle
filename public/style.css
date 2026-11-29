@@ -64,7 +64,7 @@ main {
 
 .cartes {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
     margin-bottom: 22px;
 }
@@ -150,6 +150,94 @@ main {
 
 .carte-rafale .valeur-principale {
     color: #1677b8;
+}
+
+.bloc.carte-maree {
+    grid-column: 1 / -1;
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.carte-maree .entete-bloc {
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.carte-maree .entete-bloc p {
+    color: #536579;
+}
+
+.maree-hauteur-actuelle {
+    display: grid;
+    min-width: 120px;
+    gap: 2px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #17649b;
+    color: #fff;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.maree-hauteur-actuelle strong {
+    font-size: 23px;
+}
+
+.maree-statut {
+    margin: 0 0 10px;
+    color: #536579;
+    font-size: 13px;
+}
+
+.maree-statut:empty {
+    display: none;
+}
+
+.maree-reglage-seuil {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.maree-reglage-seuil input {
+    width: 80px;
+    padding: 5px 8px;
+    border: 1px solid #aebdcd;
+    border-radius: 6px;
+    color: #26384a;
+    font: inherit;
+    font-size: 16px;
+}
+
+.zone-graphique.zone-graphique-maree {
+    height: 275px;
+}
+
+.maree-reperes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 32px;
+    margin-top: 12px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.maree-reperes h3 {
+    margin: 0 0 4px;
+    font-size: 13px;
+}
+
+.maree-reperes ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: #536579;
 }
 
 /* legende du radar */
@@ -534,12 +622,35 @@ footer {
     padding: 10px 0 20px;
 }
 
-/* ADAPTATION TABLETTE */
+.maree-sources {
+    max-width: 720px;
+    margin: 8px auto 0;
+    color: #536579;
+    line-height: 1.5;
+}
 
-@media (max-width: 900px) {
+.maree-sources summary {
+    width: fit-content;
+    margin-inline: auto;
+    cursor: pointer;
+}
+
+.maree-sources a {
+    color: #165d92;
+}
+
+/* CARTES SUR GRAND ÉCRAN */
+
+@media (min-width: 901px) {
 
     .cartes {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 2.5fr);
+        grid-template-rows: repeat(2, 1fr);
+    }
+
+    .bloc.carte-maree {
+        grid-column: 3;
+        grid-row: 1 / 3;
     }
 
 }
@@ -566,7 +677,6 @@ footer {
     }
 
     .cartes {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 10px;
     }
 
@@ -594,6 +704,11 @@ footer {
     .zone-graphique {
         height: 260px;
     }
+
+    .zone-graphique.zone-graphique-maree {
+        height: 235px;
+    }
+
         .legende-radar {
         padding: 9px;
         font-size: 11px;
