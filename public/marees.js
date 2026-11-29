@@ -287,6 +287,8 @@
     window.initialiserMarees = function initialiserMarees(url) {
         const canvas = document.getElementById("graphMaree");
         if (!canvas) return;
+        const titre = document.getElementById("titreMaree");
+        const selecteurPort = document.getElementById("mareePort");
         const hauteur = document.getElementById("mareeActuelle");
         const heure = document.getElementById("mareeHeure");
         const statut = document.getElementById("mareeStatut");
@@ -301,7 +303,7 @@
         let graphique = null;
         let jourDemande;
         let derniereDemande = -Infinity;
-        let chargement = false;
+        let chargement = null;
         let echec = false;
 
         function afficher(message) {
@@ -373,25 +375,45 @@
             actualiserAffichage(instant, jour);
             const delai = echec ? DELAI_NOUVEL_ESSAI : DELAI_ACTUALISATION;
             if (chargement || (jourDemande === jour && instant - derniereDemande < delai)) return;
-            chargement = true;
+            const adresse = new URL(url, document.baseURI);
+            adresse.searchParams.set("port", selecteurPort.value);
+            const demande = new AbortController();
+            chargement = demande;
             derniereDemande = instant;
             jourDemande = jour;
+            const limite = setTimeout(() => demande.abort(), 30000);
+            let nouvelles;
             try {
-                const reponse = await fetch(url, { signal: AbortSignal.timeout?.(30000) });
+                const reponse = await fetch(adresse, { signal: demande.signal });
                 if (!reponse.ok) throw new Error("Prévisions de marée indisponibles.");
-                const nouvelles = normaliserMarees(await reponse.json());
-                if (nouvelles.points.length < 2) throw new Error("Prévisions de marée incomplètes.");
-                donnees = nouvelles;
-                echec = false;
+                const predictions = normaliserMarees(await reponse.json());
+                if (predictions.points.length >= 2) nouvelles = predictions;
             } catch {
-                echec = true;
+                nouvelles = null;
             } finally {
-                chargement = false;
+                clearTimeout(limite);
             }
+            if (chargement !== demande) return;
+            chargement = null;
+            echec = !nouvelles;
+            if (nouvelles) donnees = nouvelles;
             const nouveau = Date.now();
             actualiserAffichage(nouveau, jourParis(nouveau));
         }
 
+        function changerPort() {
+            titre.textContent = `Marée · ${selecteurPort.selectedOptions[0].textContent}`;
+            chargement?.abort();
+            chargement = null;
+            jourDemande = undefined;
+            donnees = null;
+            echec = false;
+            graphique?.destroy();
+            graphique = null;
+            actualiser();
+        }
+
+        selecteurPort.addEventListener("change", changerPort);
         champSeuil.addEventListener("input", () => {
             if (!champSeuil.validity.valid) return;
             const valeur = Number(champSeuil.value.replace(",", "."));
@@ -404,7 +426,7 @@
             champSeuil.value = seuil.toFixed(2).replace(".", ",");
         });
 
-        actualiser();
+        changerPort();
         setInterval(actualiser, MINUTE);
         document.addEventListener("visibilitychange", () => {
             if (!document.hidden) actualiser();

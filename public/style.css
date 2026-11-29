@@ -193,6 +193,7 @@ main {
     display: none;
 }
 
+.maree-reglage-port,
 .maree-reglage-seuil {
     display: flex;
     align-items: center;
@@ -202,14 +203,23 @@ main {
     font-weight: bold;
 }
 
+.maree-reglage-port select,
 .maree-reglage-seuil input {
-    width: 80px;
     padding: 5px 8px;
     border: 1px solid #aebdcd;
     border-radius: 6px;
     color: #26384a;
     font: inherit;
     font-size: 16px;
+}
+
+.maree-reglage-port select {
+    min-width: 0;
+    background: #fff;
+}
+
+.maree-reglage-seuil input {
+    width: 80px;
 }
 
 .zone-graphique.zone-graphique-maree {
