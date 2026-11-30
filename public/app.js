@@ -300,6 +300,33 @@ function actualiserFlecheVentStation() {
 // INITIALISATION DE LA CARTE RADAR
 // --------------------------------------------------
 
+function afficherZonePrevisions(limites, texte, couleur, pane) {
+    const contour = L.rectangle(limites, {
+        pane,
+        color: couleur,
+        weight: 2,
+        opacity: 1,
+        dashArray: "4, 7",
+        lineCap: "round",
+        fill: false,
+        interactive: false
+    }).addTo(carteRadar);
+
+    const libelle = document.createElement("span");
+    libelle.textContent = texte;
+    L.marker(contour.getBounds().getSouthEast(), {
+        pane,
+        icon: L.divIcon({
+            className: "etiquette-zone-previsions",
+            html: libelle,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0]
+        }),
+        interactive: false,
+        keyboard: false
+    }).addTo(carteRadar);
+}
+
 function initialiserCarteRadar() {
 
     const couleurRadar = "#ff9999";
@@ -327,24 +354,14 @@ function initialiserCarteRadar() {
         maxZoom: 19
     }).addTo(carteRadar);
 
-    // Limites de la zone du cache AROME GRIB2.
-    // Un pane dédié maintient le tracé au-dessus des tuiles radar.
-    // Le rectangle ne doit pas intercepter les clics destinés aux prévisions.
-    carteRadar.createPane("contourZoneGribPane");
-    const paneGrib = carteRadar.getPane("contourZoneGribPane");
-    paneGrib.style.zIndex = 425;
-    paneGrib.style.pointerEvents = "none";
+    // Les zones restent au-dessus des tuiles radar et laissent passer les clics.
+    const nomPaneZones = "zonesPrevisionsPane";
+    const paneZones = carteRadar.createPane(nomPaneZones);
+    paneZones.style.zIndex = 425;
+    paneZones.style.pointerEvents = "none";
 
-    L.rectangle(ZONE_AROME_GRIB, {
-        pane: "contourZoneGribPane",
-        color: "#000000",
-        weight: 2,
-        opacity: 1,
-        dashArray: "4, 7",
-        lineCap: "round",
-        fill: false,
-        interactive: false
-    }).addTo(carteRadar);
+    afficherZonePrevisions(ZONE_AROME_GRIB, "AROME 0,025°", "#000000", nomPaneZones);
+    afficherZonePrevisions(ZONE_AROME_PI, "AROME PI 0,025°", "#b3b3b3", nomPaneZones);
 
     reconstruireRadarGraphique(centreLat, centreLon);
 
@@ -529,6 +546,8 @@ function couleurVentWindy(vitesseKt) {
 // --------------------------------------------------
 
 const ZONE_AROME_GRIB = [[43.2, -5.0], [48.3, -0.3]];
+// Emprise des prévisions immédiates définie dans arome-pi-vent.js.
+const ZONE_AROME_PI = [[46.075, -1.600], [46.300, -1.050]];
 // Le serveur au point et le WCS restent disponibles en secours.
 const URL_PREVISIONS_PAQUETS_POINT =
     URL_SERVEUR_RENDER + "/api/arome/paquets/test/previsions";
