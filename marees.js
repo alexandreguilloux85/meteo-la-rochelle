@@ -1,4 +1,5 @@
-const SITE = "la-rochelle-pallice";
+const PORT_PAR_DEFAUT = "la-rochelle-pallice";
+const PORTS = new Set([PORT_PAR_DEFAUT, "les-sables-d-olonne", "pornic"]);
 const FUSEAU = "Europe/Paris";
 const DELAI_REESSAI_MS = 15 * 60 * 1000;
 const DATE_LOCALE = new Intl.DateTimeFormat("fr-FR", {
@@ -21,9 +22,9 @@ function decalerJour(jour, nombreDeJours) {
     return date.toISOString().slice(0, 10);
 }
 
-async function appelerApi(ressource, cle, parametres) {
+async function appelerApi(ressource, cle, port, parametres) {
     const url = new URL(`https://api-maree.fr/${ressource}`);
-    url.search = new URLSearchParams({ site: SITE, tz: FUSEAU, ...parametres });
+    url.search = new URLSearchParams({ site: port, tz: FUSEAU, ...parametres });
     let reponse;
     try {
         reponse = await fetch(url, {
@@ -44,8 +45,8 @@ async function appelerApi(ressource, cle, parametres) {
     return contenu.data;
 }
 
-async function chargerHauteurs(cle, hier, apresDemain) {
-    const donnees = await appelerApi("water-levels", cle, {
+async function chargerHauteurs(cle, port, hier, apresDemain) {
+    const donnees = await appelerApi("water-levels", cle, port, {
         from: `${hier}T00:00`,
         to: `${apresDemain}T00:00`,
         step: "10"
@@ -64,8 +65,8 @@ async function chargerHauteurs(cle, hier, apresDemain) {
     return [...hauteurs.values()].sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
 }
 
-async function chargerExtrema(cle, hier, demain) {
-    const donnees = await appelerApi("tide-extrema", cle, { from: hier, to: demain });
+async function chargerExtrema(cle, port, hier, demain) {
+    const donnees = await appelerApi("tide-extrema", cle, port, { from: hier, to: demain });
     return donnees.flatMap(jour => {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(jour?.date ?? "") || !Array.isArray(jour.extrema)) {
             return [];
@@ -104,24 +105,35 @@ function obtenirDonnees(etat, charger, nom) {
 function creerRouteMarees() {
     const cleHauteurs = process.env.API_MAREE_KEY?.trim();
     const cleExtrema = process.env.API_MAREE_EXTREMA_KEY?.trim() || cleHauteurs;
-    let cache;
+    const cacheParPort = new Map();
+    let jourCache;
 
-    return async (_req, res) => {
+    return async (req, res) => {
         res.set("Cache-Control", "no-store");
+        const port = req.query?.port ?? PORT_PAR_DEFAUT;
+        if (!PORTS.has(port)) {
+            return res.status(400).json({ erreur: "Port de marée inconnu." });
+        }
         if (!cleHauteurs) {
             return res.status(503).json({ erreur: "Le service de marée n’est pas configuré." });
         }
 
         const jour = jourParis(new Date());
-        if (cache?.jour !== jour) {
-            cache = { jour, hauteurs: {}, extrema: {} };
+        if (jourCache !== jour) {
+            cacheParPort.clear();
+            jourCache = jour;
+        }
+        let cache = cacheParPort.get(port);
+        if (!cache) {
+            cache = { hauteurs: {}, extrema: {} };
+            cacheParPort.set(port, cache);
         }
         const hier = decalerJour(jour, -1);
         const demain = decalerJour(jour, 1);
         const apresDemain = decalerJour(jour, 2);
         const [hauteurs, extrema] = await Promise.all([
-            obtenirDonnees(cache.hauteurs, () => chargerHauteurs(cleHauteurs, hier, apresDemain), "hauteurs"),
-            obtenirDonnees(cache.extrema, () => chargerExtrema(cleExtrema, hier, demain), "pleines et basses mers")
+            obtenirDonnees(cache.hauteurs, () => chargerHauteurs(cleHauteurs, port, hier, apresDemain), `${port} hauteurs`),
+            obtenirDonnees(cache.extrema, () => chargerExtrema(cleExtrema, port, hier, demain), `${port} pleines et basses mers`)
         ]);
 
         if (!hauteurs) {

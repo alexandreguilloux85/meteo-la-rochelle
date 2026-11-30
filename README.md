@@ -20,7 +20,7 @@ L’interface de test peut lire cette archive depuis son propre domaine.
 | Données | Fréquence | Source |
 | --- | --- | --- |
 | Observations de la station de La Rochelle | À l'ouverture, puis toutes les 6 minutes si la page est ouverte | API Météo-France appelée par Render |
-| Marée de La Rochelle-Pallice | Hauteur prévue recalculée chaque minute à partir des prévisions en cache | api-maree.fr appelée par Render |
+| Marée du port sélectionné | Hauteur prévue recalculée chaque minute à partir des prévisions en cache pour ce port | api-maree.fr appelée par Render |
 | Radar | Vérifié à l'ouverture, puis toutes les 10 minutes si la page est ouverte | Tuiles XYZ nationales générées à la demande par Render |
 | Prévisions AROME | Catalogue vérifié toutes les 30 minutes quand le service GRIB2 est actif | Paquets AROME de Météo-France sur Render, cache WCS en secours |
 

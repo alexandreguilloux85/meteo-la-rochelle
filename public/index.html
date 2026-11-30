@@ -10,7 +10,7 @@
     <title>Météo La Rochelle</title>
 
     <link rel="icon" href="./favicon.ico" type="image/x-icon">
-    <link rel="stylesheet" href="style.css?v=20261127-seuil">
+    <link rel="stylesheet" href="style.css?v=20261130-zones-arome">
     <link rel="stylesheet" href="frise-meteo.css">
 
     <!-- Leaflet : bibliothèque cartographique -->
@@ -129,6 +129,14 @@
                         <strong id="mareeActuelle">—</strong>
                         <time id="mareeHeure"></time>
                     </div>
+                </div>
+                <div class="maree-reglage-port">
+                    <label for="mareePort">Port</label>
+                    <select id="mareePort">
+                        <option value="la-rochelle-pallice">La Rochelle-Pallice</option>
+                        <option value="les-sables-d-olonne">Les Sables-d’Olonne</option>
+                        <option value="pornic">Pornic</option>
+                    </select>
                 </div>
                 <p id="mareeStatut" class="maree-statut" role="status">Chargement de la marée…</p>
                 <div id="mareeDetails" hidden>
@@ -423,8 +431,8 @@
     <script src="frise-meteo.js"></script>
     <script src="arome-pi.js?v=20261123"></script>
     <script src="arome-calcul-point.js"></script>
-    <script src="marees.js?v=20261127-seuil"></script>
-    <script src="app.js?v=20261127-sauvegarde"></script>
+    <script src="marees.js?v=20261129-ports"></script>
+    <script src="app.js?v=20261130-zones-arome"></script>
 
 </body>
 </html>
