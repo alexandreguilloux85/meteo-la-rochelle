@@ -612,13 +612,22 @@ function installerTestAromePaquets(app, {
                 erreur: "Cache des paquets AROME indisponible"
             });
         }
-        res.set({
-            "Content-Type": "application/json; charset=utf-8",
-            "Content-Encoding": "gzip",
-            "Content-Length": String(cacheTest.tailleGzip),
-            "Cache-Control": "public, max-age=60",
-            "Vary": "Accept-Encoding"
-        });
+        res.vary("Accept");
+        res.vary("Accept-Encoding");
+        res.set("Content-Length", String(cacheTest.tailleGzip));
+        if (req.accepts("application/json", "application/octet-stream") === "application/octet-stream") {
+            // Le workflow vérifie le SHA-256 du fichier gzip produit par Render.
+            res.set({
+                "Content-Type": "application/octet-stream",
+                "Cache-Control": "public, max-age=60, no-transform"
+            });
+        } else {
+            res.set({
+                "Content-Type": "application/json; charset=utf-8",
+                "Content-Encoding": "gzip",
+                "Cache-Control": "public, max-age=60"
+            });
+        }
         if (req.method === "HEAD") return res.end();
         await cacheTest.envoyerGzip(res);
     });

@@ -1,0 +1,112 @@
+name: Test du transfert gzip AROME sur Render test
+
+on:
+  push:
+    branches:
+      - Test_fonction
+    paths:
+      - .github/workflows/test-transfert-gzip-arome.yml
+
+permissions:
+  contents: read
+
+jobs:
+  mesurer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Lire la dernière sauvegarde du service de test
+        uses: actions/checkout@v4
+        with:
+          ref: arome-paquets-test-data
+          persist-credentials: false
+
+      - name: Mesurer le téléchargement du fichier gzip depuis Render test
+        env:
+          CACHE_URL: https://station-meteo-lr-test.onrender.com/api/arome/paquets/test/cache
+        run: |
+          set -euo pipefail
+          # Le push lance aussi le déploiement Render. Les requêtes HEAD attendent le nouvel export.
+          type_recu=''
+          fin_attente=$((SECONDS + 360))
+          while (( SECONDS < fin_attente )); do
+            if type_recu=$(curl --fail --silent --head --connect-timeout 5 --max-time 12 \
+              -H 'Accept: application/octet-stream' --output /dev/null \
+              --write-out '%{content_type}' "$CACHE_URL") && [[ "$type_recu" == application/octet-stream* ]]; then
+              break
+            fi
+            sleep 6
+          done
+          if [[ "$type_recu" != application/octet-stream* ]]; then
+            echo 'Le service de test ne propose pas encore le fichier gzip binaire.' >&2
+            exit 1
+          fi
+          # Vérifier le transfert binaire même sans en-tête Accept-Encoding.
+          curl --fail --silent --show-error \
+            --connect-timeout 15 --max-time 150 --retry 4 --retry-delay 4 --retry-max-time 150 \
+            --max-filesize 47185920 \
+            -H 'Accept: application/octet-stream' \
+            --output "$RUNNER_TEMP/cache-render.gz" \
+            --write-out '%{size_download}\n' "$CACHE_URL" > "$RUNNER_TEMP/octets-recus.txt"
+
+      - name: Vérifier les 51 échéances et calculer le gain
+        run: |
+          python3 - <<'PY'
+          import gzip
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          dossier = Path(os.environ["RUNNER_TEMP"])
+          archive = dossier / "cache-render.gz"
+          sauvegarde = Path("arome-paquets-cache.json.gz")
+          octets_recus = int((dossier / "octets-recus.txt").read_text())
+          print(f"Corps HTTP téléchargé depuis Render test = {octets_recus} octets", flush=True)
+          with archive.open("rb") as fichier:
+              if fichier.read(2) != b"\x1f\x8b":
+                  raise SystemExit("La réponse binaire du service de test ne contient pas de gzip.")
+          if archive.stat().st_size != octets_recus:
+              raise SystemExit("La taille du fichier diffère de la mesure de curl.")
+
+          def lire_json(chemin):
+              limite = 45 * 1024 * 1024
+              with gzip.open(chemin, "rb") as fichier:
+                  contenu = fichier.read(limite + 1)
+              if len(contenu) > limite:
+                  raise SystemExit("Le cache dépasse la limite de taille du JSON.")
+              return contenu
+
+          contenu = lire_json(archive)
+          reference = lire_json(sauvegarde)
+          cache = json.loads(contenu)
+          if contenu != reference:
+              modele_reference = json.loads(reference).get("modele")
+              raise SystemExit(f"Le JSON diffère de la sauvegarde. Modèles Render et GitHub = {cache.get('modele')}, {modele_reference}")
+          if cache["source"] != "AROME 0.025 SP1 GRIB2 ecCodes - Render test":
+              raise SystemExit("Source du cache inattendue.")
+          if sorted(p["seconde"] for p in cache["previsions"]) != list(range(3600, 52 * 3600, 3600)):
+              raise SystemExit("Les 51 échéances attendues ne sont pas toutes présentes.")
+          if octets_recus >= len(contenu):
+              raise SystemExit("Le transfert gzip n'a pas réduit le nombre d'octets.")
+
+          gain = 100 * (1 - octets_recus / len(contenu))
+          bilan = "\n".join([
+              f"**Modèle AROME** {cache['modele']}",
+              "",
+              "| Mesure | Valeur |",
+              "| --- | ---: |",
+              f"| JSON du même cycle | {len(contenu)} octets |",
+              f"| Corps HTTP reçu avec gzip | {octets_recus} octets |",
+              f"| Volume économisé | {len(contenu) - octets_recus} octets ({gain:.2f} %) |",
+              "",
+              "Les 51 échéances sont présentes. Le JSON est identique à la sauvegarde de test, octet pour octet.",
+          ])
+          print(bilan)
+          empreinte = hashlib.sha256(archive.read_bytes()).hexdigest()
+          if empreinte != hashlib.sha256(sauvegarde.read_bytes()).hexdigest():
+              raise SystemExit("L'empreinte du gzip diffère de celle de l'archive de référence.")
+          print("SHA-256 du gzip vérifié =", empreinte)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as resume:
+              print(bilan, file=resume)
+          PY

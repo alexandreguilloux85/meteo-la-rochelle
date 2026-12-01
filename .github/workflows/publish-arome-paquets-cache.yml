@@ -56,11 +56,11 @@ jobs:
             *) echo "Source AROME Paquets invalide : $CACHE_SOURCE" >&2; exit 1 ;;
           esac
 
-          # Conserver le corps HTTP tel que reçu : certains intermédiaires
-          # peuvent le décompresser en JSON malgré son nom .gz.
+          # Demander le gzip et enregistrer ses octets pour vérifier le SHA-256 de Render.
           curl --fail --silent --show-error \
             --retry 3 --retry-all-errors --max-time 180 --max-filesize 47185920 \
             -H "Accept: application/octet-stream" \
+            -H "Accept-Encoding: gzip" \
             --dump-header /tmp/arome-paquets-cache.headers \
             "${render_origin}/api/arome/paquets/test/cache" \
             --output /tmp/arome-paquets-cache.download
