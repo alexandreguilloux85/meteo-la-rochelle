@@ -10,7 +10,7 @@
     <title>Météo La Rochelle</title>
 
     <link rel="icon" href="./favicon.ico" type="image/x-icon">
-    <link rel="stylesheet" href="style.css?v=20261130-zones-arome">
+    <link rel="stylesheet" href="style.css?v=20261202-fronts">
     <link rel="stylesheet" href="frise-meteo.css">
 
     <!-- Leaflet : bibliothèque cartographique -->
@@ -216,6 +216,34 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Bulletin NAVICAP : indépendant de la carte Leaflet -->
+            <details id="frontsNavicap" class="fronts-navicap">
+                <summary>Situation générale — Carte des fronts</summary>
+                <div class="fronts-contenu">
+                    <p class="fronts-source">
+                        Bulletin NAVICAP · Port de La Rochelle · Météo-France / Météodata
+                    </p>
+                    <p id="frontsStatut" class="fronts-source" role="status" aria-live="polite"></p>
+                    <a id="frontsAgrandir" class="fronts-apercu"
+                       href="https://www.meteodata.fr/exports/port-la-rochelle/navicap/0.png"
+                       target="_blank" rel="noopener noreferrer" aria-label="Agrandir le bulletin NAVICAP" hidden>
+                        <img id="frontsImage" alt="Bulletin NAVICAP : carte des fronts et situation météorologique générale">
+                    </a>
+                    <div class="fronts-actions">
+                        <a href="https://www.meteodata.fr/exports/port-la-rochelle/navicap/0.png"
+                           target="_blank" rel="noopener noreferrer">Ouvrir le bulletin original</a>
+                        <span>La date de validité figure sur le bulletin.</span>
+                    </div>
+                </div>
+                <dialog id="frontsDialogue" class="fronts-dialogue" aria-labelledby="frontsDialogueTitre">
+                    <div class="fronts-dialogue-entete">
+                        <strong id="frontsDialogueTitre">Bulletin NAVICAP</strong>
+                        <form method="dialog"><button type="submit" autofocus>Fermer ×</button></form>
+                    </div>
+                    <div id="frontsDialogueImage" class="fronts-dialogue-image"></div>
+                </dialog>
+            </details>
 
         </section>
 
@@ -433,6 +461,7 @@
     <script src="arome-calcul-point.js"></script>
     <script src="marees.js?v=20261129-ports"></script>
     <script src="app.js?v=20261130-zones-arome"></script>
+    <script src="fronts-navicap.js?v=20261202"></script>
 
 </body>
 </html>
