@@ -135,13 +135,13 @@ jobs:
           run = runs[-1]
           times = sorted(t for t in common("time") if run <= t <= run+timedelta(hours=102))
           if not times: raise SystemExit("Aucune échéance commune")
-          # Prévisions sur les 48 prochaines heures, à pas de 3 h UTC.
-          aligned = [t for t in times if t.hour % 3 == 0 and t.minute == 0 and t.second == 0]
-          if not aligned: raise SystemExit("Aucune échéance à pas de 3 h")
+          # Prévisions sur les 48 prochaines heures, à pas de 6 h UTC.
+          aligned = [t for t in times if t.hour % 6 == 0 and t.minute == 0 and t.second == 0]
+          if not aligned: raise SystemExit("Aucune échéance à pas de 6 h")
           first = min(aligned,key=lambda t:abs((t-now).total_seconds()))
-          dates = [first + timedelta(hours=h) for h in range(0,49,3)]
+          dates = [first + timedelta(hours=h) for h in range(0,49,6)]
           if not all(t in aligned for t in dates):
-              raise SystemExit("Les 17 échéances à pas de 3 h ne sont pas toutes disponibles ; conserver la publication précédente.")
+              raise SystemExit("Les 9 échéances à pas de 6 h ne sont pas toutes disponibles ; conserver la publication précédente.")
           print("Échéances à récupérer :",len(dates), first, dates[-1])
           iso = lambda t:t.strftime("%Y-%m-%dT%H:%M:%SZ")
           west,south,east,north = -30,35,15,60
@@ -188,7 +188,7 @@ jobs:
           total = sum(v["bytes"] for e in metadata["echeances"] for v in e["layers"].values())
           print("Bilan :", len(metadata["echeances"]), "échéances,", total, "octets PNG")
           (out/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2))
-          preview = """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test ARPEGE WMS</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>body{font:16px system-ui;margin:16px}#map{height:65vh;min-height:320px}label{margin-right:16px}</style><h1>Test ARPEGE WMS</h1><p id="date"></p><label>Échéance <input id="time" type="range" min="0" max="16" value="0" step="1"></label><label><input id="vent" type="checkbox" checked>Vent à 10 m</label><label><input id="pression" type="checkbox" checked>Pression mer</label><p id="status"></p><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
+          preview = """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test ARPEGE WMS</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>body{font:16px system-ui;margin:16px}#map{height:65vh;min-height:320px}label{margin-right:16px}</style><h1>Test ARPEGE WMS</h1><p id="date"></p><label>Échéance <input id="time" type="range" min="0" max="8" value="0" step="1"></label><label><input id="vent" type="checkbox" checked>Vent à 10 m</label><label><input id="pression" type="checkbox" checked>Pression mer</label><p id="status"></p><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
           const meta = METADATA;
           const map=L.map('map').setView([46.178,-1.193167],meta.zoom);
           L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19}).addTo(map);
