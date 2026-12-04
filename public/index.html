@@ -35,6 +35,38 @@
             z-index: 2;
             background: #172b3d;
         }
+
+        /* Commandes compactes de la carte, indépendantes des autres formulaires. */
+        .couches-meteo {
+            justify-content: flex-start;
+            align-items: center;
+            gap: 8px 14px;
+            margin-bottom: 8px;
+        }
+        .couches-meteo label {
+            display: inline-flex;
+            align-items: center;
+            flex: 0 0 auto;
+            gap: 5px;
+            width: auto;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+        .couches-meteo input[type="checkbox"] {
+            flex: 0 0 auto;
+            width: 15px;
+            height: 15px;
+            min-width: 0;
+            padding: 0;
+            margin: 0;
+            cursor: pointer;
+        }
+        .couches-meteo button {
+            flex: 0 0 auto;
+            width: auto;
+            padding: 6px 10px;
+            font-size: 13px;
+        }
     </style>
 
 </head>
@@ -178,7 +210,7 @@
                 </span>
             </div>
 
-            <div class="commandes-actualisation" role="group" aria-label="Couches météo de la carte" style="margin-bottom:8px; flex-wrap:wrap">
+            <div class="commandes-actualisation couches-meteo" role="group" aria-label="Couches météo de la carte">
                 <label><input id="afficherRadar" type="checkbox" checked> Radar</label>
                 <label><input id="afficherVentArpege" type="checkbox"> Vent ARPEGE</label>
                 <label><input id="afficherPressionArpege" type="checkbox"> Pression ARPEGE</label>
