@@ -134,13 +134,22 @@
         previous.addEventListener("click", () => choose(Number(range.value)-1));
         next.addEventListener("click", () => choose(Number(range.value)+1));
         const refreshButton = document.getElementById("actualiserArpege");
-        refreshButton?.addEventListener("click", () => {
-            window.open("https://github.com/alexandreguilloux85/meteo-la-rochelle/actions/workflows/test-arpege-wms.yml", "_blank", "noopener,noreferrer");
+        refreshButton?.addEventListener("click", async () => {
             const general = document.getElementById("workflowTriggerStatus");
-            if (general) {
-                general.dataset.action = "arpege";
-                general.textContent = "ARPEGE : ouvrir la dernière exécution GitHub et choisir Re-run all jobs. Les anciennes cartes restent disponibles.";
-            }
+            if (!general) return;
+            refreshButton.disabled = true;
+            general.dataset.action = "arpege";
+            general.textContent = "Vérification des prévisions ARPEGE sur GitHub…";
+            const previousModel = metadata?.modele;
+            try {
+                loadedAt = 0;
+                const m = await getMetadata();
+                if (enabled()) await update();
+                if (general.dataset.action === "arpege")
+                    general.textContent = (previousModel && previousModel === m.modele ? "Prévisions ARPEGE déjà à jour" : "Prévisions ARPEGE vérifiées") + " : modèle du " + date(m.modele) + " (heure française).";
+            } catch (_err) {
+                if (general.dataset.action === "arpege") general.textContent = "ARPEGE indisponible sur GitHub. Anciennes cartes conservées.";
+            } finally {refreshButton.disabled = false;}
         });
         window.addEventListener("focus", () => {
             if (enabled()) { loadedAt = 0; update(); }
