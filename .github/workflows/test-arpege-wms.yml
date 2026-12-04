@@ -8,7 +8,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: arpege-wms-test-data
+  cancel-in-progress: false
 
 jobs:
   test-wms:
@@ -16,6 +20,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - name: Charger la branche test
+        uses: actions/checkout@v4
+        with:
+          ref: Test_fonction
+      - name: Vérifier la syntaxe JavaScript
+        run: |
+          node --check public/app.js
+          node --check public/arpege-wms.js
       - name: Installer Pillow
         run: python -m pip install Pillow
       - name: Interroger ARPEGE WMS et générer un aperçu
@@ -159,6 +171,9 @@ jobs:
               image.save(file,optimize=True)
               metadata["layers"][kind]={"layer":layer["name"],"style":style,"crs_source":crs,"bytes":file.stat().st_size,"seconds":round(time.monotonic()-started,2)}
               print(kind, metadata["layers"][kind])
+          snapshot = run.strftime("%Y%m%dT%H%M%SZ") + "-" + valid.strftime("%Y%m%dT%H%M%SZ")
+          for kind in selected:
+              metadata["layers"][kind]["file"] = "snapshots/" + snapshot + "/" + kind + ".png"
           (out/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2))
           preview = """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test ARPEGE WMS</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>body{font:16px system-ui;margin:16px}#map{height:65vh;min-height:320px}label{margin-right:16px}</style><h1>Test ARPEGE WMS</h1><p id="date"></p><label><input id="vent" type="checkbox" checked>Vent à 10 m</label><label><input id="pression" type="checkbox" checked>Pression mer</label><p id="status"></p><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
           const meta = METADATA;
@@ -180,3 +195,37 @@ jobs:
           path: arpege-wms-test/
           retention-days: 7
           if-no-files-found: warn
+      - name: Publier les PNG validés sur une branche de données indépendante
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cp arpege-wms-test/{metadata.json,vent.png,pression.png} "$tmp/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin arpege-wms-test-data >/dev/null; then
+            git fetch --no-tags origin arpege-wms-test-data
+            git switch --detach FETCH_HEAD
+          else
+            code=$?
+            test "$code" -eq 2
+            git switch --orphan arpege-wms-test-data
+          fi
+          python - "$tmp" <<'PY'
+          import json, shutil, sys
+          from pathlib import Path
+          tmp = Path(sys.argv[1])
+          data = json.loads((tmp/"metadata.json").read_text())
+          for kind in ("vent", "pression"):
+              target = Path(data["layers"][kind]["file"])
+              target.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copyfile(tmp/(kind+".png"), target)
+          shutil.copyfile(tmp/"metadata.json", "metadata.json")
+          PY
+          git add metadata.json snapshots/
+          if ! git diff --cached --quiet; then
+            git commit -m "Actualiser les images ARPEGE WMS de test"
+            git push origin HEAD:refs/heads/arpege-wms-test-data
+          fi
