@@ -134,22 +134,31 @@
         previous.addEventListener("click", () => choose(Number(range.value)-1));
         next.addEventListener("click", () => choose(Number(range.value)+1));
         const refreshButton = document.getElementById("actualiserArpege");
-        let returnFromDispatch = false;
-        refreshButton?.addEventListener("click", () => {
-            const target = new URL("arpege-actualiser.html", window.location.href);
-            window.open(target.href, "_blank", "noopener,noreferrer");
-            returnFromDispatch = true;
+        refreshButton?.addEventListener("click", async () => {
             const general = document.getElementById("workflowTriggerStatus");
-            if (general) {
-                general.dataset.action = "arpege";
-                general.textContent = "ARPEGE : lancer la récupération dans la page GitHub dédiée. Les anciennes cartes restent affichées.";
-            }
+            if (!general) return;
+            refreshButton.disabled = true;
+            general.dataset.action = "arpege";
+            general.textContent = "Demande ARPEGE en cours…";
+            try {
+                const response = await fetch("/api/refresh-arpege", {
+                    method:"POST", cache:"no-store", signal:AbortSignal.timeout(30000)
+                });
+                const data = await response.json();
+                if (general.dataset.action !== "arpege") return;
+                const count = Number.isInteger(data.demandes) ? " (" + data.demandes + "/" + data.limite + " demandes aujourd’hui)" : "";
+                general.textContent = (response.ok && data.succes ? data.message : data.erreur || "Actualisation ARPEGE impossible.") + count;
+                if (response.ok && data.succes) {
+                    loadedAt = 0;
+                    // Contrôle au retour sur la page ou au changement d'échéance ; aucun polling supplémentaire.
+                    if (enabled()) update();
+                }
+            } catch (error) {
+                if (general.dataset.action === "arpege") general.textContent = "Déclenchement ARPEGE indisponible. Anciennes cartes conservées.";
+            } finally { refreshButton.disabled = false; }
         });
         window.addEventListener("focus", () => {
-            if (returnFromDispatch && enabled()) {
-                loadedAt = 0;
-                update();
-            }
+            if (enabled()) { loadedAt = 0; update(); }
         });
         map.on("zoomend", update);
         Object.values(controls).forEach(control => control.addEventListener("change", update));
