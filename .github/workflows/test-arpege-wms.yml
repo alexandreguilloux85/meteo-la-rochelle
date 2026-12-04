@@ -163,7 +163,7 @@ jobs:
                   and all(set(e["layers"]) == {"vent","pression"} for e in entries)):
                   print("Dernier modèle déjà publié, aucune nouvelle image nécessaire :", prior["modele"])
                   with open(os.environ["GITHUB_OUTPUT"],"a") as output:
-                      output.write("updated=false\\n")
+                      output.write("updated=false\n")
                   raise SystemExit(0)
           except (OSError, ValueError, KeyError, TypeError):
               print("Pas de manifeste précédent exploitable ; récupération normale.")
@@ -235,7 +235,7 @@ jobs:
           (out/"index.html").write_text(preview.replace("METADATA",json.dumps(metadata).replace("<","\\u003c")),encoding="utf-8")
           print("Test terminé :", metadata["modele"], len(metadata["echeances"]), "échéances")
           with open(os.environ["GITHUB_OUTPUT"],"a") as output:
-              output.write("updated=true\\n")
+              output.write("updated=true\n")
           PY
       - name: Conserver les résultats et le catalogue (sans publication Pages)
         if: always()
