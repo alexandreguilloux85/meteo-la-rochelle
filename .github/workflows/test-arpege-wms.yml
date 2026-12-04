@@ -18,7 +18,7 @@ jobs:
   test-wms:
     if: github.ref == 'refs/heads/Test_fonction'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - name: Charger la branche test
         uses: actions/checkout@v4
@@ -135,57 +135,71 @@ jobs:
           run = runs[-1]
           times = sorted(t for t in common("time") if run <= t <= run+timedelta(hours=102))
           if not times: raise SystemExit("Aucune échéance commune")
-          valid = min(times,key=lambda t:abs((t-now).total_seconds()))
+          # Prévisions sur les 48 prochaines heures, à pas de 3 h UTC.
+          aligned = [t for t in times if t.hour % 3 == 0 and t.minute == 0 and t.second == 0]
+          if not aligned: raise SystemExit("Aucune échéance à pas de 3 h")
+          first = min(aligned,key=lambda t:abs((t-now).total_seconds()))
+          dates = [first + timedelta(hours=h) for h in range(0,49,3)]
+          if not all(t in aligned for t in dates):
+              raise SystemExit("Les 17 échéances à pas de 3 h ne sont pas toutes disponibles ; conserver la publication précédente.")
+          print("Échéances à récupérer :",len(dates), first, dates[-1])
           iso = lambda t:t.strftime("%Y-%m-%dT%H:%M:%SZ")
           west,south,east,north = -30,35,15,60
           width,height = 1024, 856
           def merc(lat):
               return math.log(math.tan(math.pi/4+math.radians(lat)/2))*6378137
           def mx(lon): return math.radians(lon)*6378137
-          metadata = {"source":"Météo-France", "modele":iso(run),"validite":iso(valid),"bounds":[[south,west],[north,east]],"zoom":5,"layers":{}}
-          for kind,(layer,style) in selected.items():
-              crs = "EPSG:3857" if "EPSG:3857" in layer["crs"] else "EPSG:4326"
-              if crs not in layer["crs"]: raise SystemExit("Projection WMS non compatible")
-              bbox = [mx(west),merc(south),mx(east),merc(north)] if crs=="EPSG:3857" else [south,west,north,east]
-              params = {"service":"WMS","version":"1.3.0","crs":crs,"layers":layer["name"],"styles":style,"reference_time":iso(run),"time":iso(valid),"bbox":",".join(map(str,bbox)),"format":"image/png","width":width,"height":height,"transparent":"true"}
-              if kind=="vent": params["elevation"]="10"
-              started = time.monotonic()
-              payload = get("GetMap",params)
-              if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
-                  raise SystemExit(f"{kind} : réponse non PNG (erreur WMS)")
-              image = Image.open(io.BytesIO(payload)).convert("RGBA")
-              if image.size != (width,height): raise SystemExit("Dimensions PNG inattendues")
-              alpha = image.getchannel("A")
-              if alpha.getextrema()[0] == 255 or alpha.getextrema()[1] == 0:
-                  raise SystemExit(f"{kind} : image opaque ou vide, incompatible avec une superposition")
-              if crs=="EPSG:4326":
-                  # Reprojection des lignes latitude régulière vers Web Mercator.
-                  projected = Image.new("RGBA",(width,height))
-                  for y in range(height):
-                      m = merc(north)-(y+0.5)/height*(merc(north)-merc(south))
-                      lat = math.degrees(2*math.atan(math.exp(m/6378137))-math.pi/2)
-                      sy = min(height-1,max(0,int((north-lat)/(north-south)*height)))
-                      projected.paste(image.crop((0,sy,width,sy+1)),(0,y))
-                  image = projected
-              file = out/(kind+".png")
-              image.save(file,optimize=True)
-              metadata["layers"][kind]={"layer":layer["name"],"style":style,"crs_source":crs,"bytes":file.stat().st_size,"seconds":round(time.monotonic()-started,2)}
-              print(kind, metadata["layers"][kind])
-          snapshot = run.strftime("%Y%m%dT%H%M%SZ") + "-" + valid.strftime("%Y%m%dT%H%M%SZ")
-          for kind in selected:
-              metadata["layers"][kind]["file"] = "snapshots/" + snapshot + "/" + kind + ".png"
+          metadata = {"source":"Météo-France", "modele":iso(run),"bounds":[[south,west],[north,east]],"zoom":5,"echeances":[]}
+          for valid in dates:
+              snapshot = run.strftime("%Y%m%dT%H%M%SZ") + "-" + valid.strftime("%Y%m%dT%H%M%SZ")
+              entry = {"validite":iso(valid),"layers":{}}
+              for kind,(layer,style) in selected.items():
+                  crs = "EPSG:3857" if "EPSG:3857" in layer["crs"] else "EPSG:4326"
+                  if crs not in layer["crs"]: raise SystemExit("Projection WMS non compatible")
+                  bbox = [mx(west),merc(south),mx(east),merc(north)] if crs=="EPSG:3857" else [south,west,north,east]
+                  params = {"service":"WMS","version":"1.3.0","crs":crs,"layers":layer["name"],"styles":style,"reference_time":iso(run),"time":iso(valid),"bbox":",".join(map(str,bbox)),"format":"image/png","width":width,"height":height,"transparent":"true"}
+                  if kind=="vent": params["elevation"]="10"
+                  started = time.monotonic()
+                  payload = get("GetMap",params)
+                  if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+                      raise SystemExit(f"{kind} : réponse non PNG (erreur WMS)")
+                  image = Image.open(io.BytesIO(payload)).convert("RGBA")
+                  if image.size != (width,height): raise SystemExit("Dimensions PNG inattendues")
+                  alpha = image.getchannel("A")
+                  if alpha.getextrema()[0] == 255 or alpha.getextrema()[1] == 0:
+                      raise SystemExit(f"{kind} : image opaque ou vide, incompatible avec une superposition")
+                  if crs=="EPSG:4326":
+                      # Reprojection des lignes latitude régulière vers Web Mercator.
+                      projected = Image.new("RGBA",(width,height))
+                      for y in range(height):
+                          m = merc(north)-(y+0.5)/height*(merc(north)-merc(south))
+                          lat = math.degrees(2*math.atan(math.exp(m/6378137))-math.pi/2)
+                          sy = min(height-1,max(0,int((north-lat)/(north-south)*height)))
+                          projected.paste(image.crop((0,sy,width,sy+1)),(0,y))
+                      image = projected
+                  file = out/"snapshots"/snapshot/(kind+".png")
+                  file.parent.mkdir(parents=True,exist_ok=True)
+                  image.save(file,optimize=True)
+                  entry["layers"][kind]={"layer":layer["name"],"style":style,"crs_source":crs,"bytes":file.stat().st_size,"seconds":round(time.monotonic()-started,2),"file":str(file.relative_to(out))}
+                  print(kind, metadata["layers"][kind])
+              metadata["echeances"].append(entry)
+          # Ancienne structure maintenue pour les navigateurs ayant l'ancien JS.
+          metadata.update(metadata["echeances"][0])
+          total = sum(v["bytes"] for e in metadata["echeances"] for v in e["layers"].values())
+          print("Bilan :", len(metadata["echeances"]), "échéances,", total, "octets PNG")
           (out/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2))
-          preview = """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test ARPEGE WMS</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>body{font:16px system-ui;margin:16px}#map{height:65vh;min-height:320px}label{margin-right:16px}</style><h1>Test ARPEGE WMS</h1><p id="date"></p><label><input id="vent" type="checkbox" checked>Vent à 10 m</label><label><input id="pression" type="checkbox" checked>Pression mer</label><p id="status"></p><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
+          preview = """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test ARPEGE WMS</title><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><style>body{font:16px system-ui;margin:16px}#map{height:65vh;min-height:320px}label{margin-right:16px}</style><h1>Test ARPEGE WMS</h1><p id="date"></p><label>Échéance <input id="time" type="range" min="0" max="16" value="0" step="1"></label><label><input id="vent" type="checkbox" checked>Vent à 10 m</label><label><input id="pression" type="checkbox" checked>Pression mer</label><p id="status"></p><div id="map"></div><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>
           const meta = METADATA;
-          document.querySelector('#date').textContent = 'Source : Météo-France — réseau '+meta.modele+' — validité '+meta.validite;
           const map=L.map('map').setView([46.178,-1.193167],meta.zoom);
           L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19}).addTo(map);
-          const overlays={vent:L.imageOverlay('vent.png',meta.bounds,{interactive:false}),pression:L.imageOverlay('pression.png',meta.bounds,{interactive:false})};
-          function update(){const visible=map.getZoom()===meta.zoom;for(const [key,layer] of Object.entries(overlays)){if(visible&&document.getElementById(key).checked){if(!map.hasLayer(layer))layer.addTo(map);}else if(map.hasLayer(layer))map.removeLayer(layer);}document.querySelector('#status').textContent=visible?'Couches ARPEGE au zoom 5':'ARPEGE disponible uniquement au zoom 5';}
+          const overlays={};
+          const time=document.getElementById('time');
+          time.max=meta.echeances.length-1;
+          function update(){const e=meta.echeances[Number(time.value)];document.querySelector('#date').textContent='Source : Météo-France — modèle '+meta.modele+' — validité '+new Date(e.validite).toLocaleString('fr-FR',{timeZone:'Europe/Paris'});const visible=map.getZoom()===meta.zoom;for(const key of ['vent','pression']){if(overlays[key])map.removeLayer(overlays[key]);if(visible&&document.getElementById(key).checked){overlays[key]=L.imageOverlay(e.layers[key].file,meta.bounds,{interactive:false}).addTo(map);}}document.querySelector('#status').textContent=visible?'Couches ARPEGE au zoom 5':'ARPEGE disponible uniquement au zoom 5';}
           map.on('zoomend',update);document.querySelectorAll('input').forEach(e=>e.addEventListener('change',update));update();
           </script></html>"""
           (out/"index.html").write_text(preview.replace("METADATA",json.dumps(metadata).replace("<","\\u003c")),encoding="utf-8")
-          print("Test terminé :", metadata)
+          print("Test terminé :", metadata["modele"], len(metadata["echeances"]), "échéances")
           PY
       - name: Conserver les résultats et le catalogue (sans publication Pages)
         if: always()
@@ -202,7 +216,8 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          cp arpege-wms-test/{metadata.json,vent.png,pression.png} "$tmp/"
+          cp arpege-wms-test/metadata.json "$tmp/"
+          cp -R arpege-wms-test/snapshots "$tmp/"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git ls-remote --exit-code --heads origin arpege-wms-test-data >/dev/null; then
@@ -218,13 +233,25 @@ jobs:
           from pathlib import Path
           tmp = Path(sys.argv[1])
           data = json.loads((tmp/"metadata.json").read_text())
-          for kind in ("vent", "pression"):
-              target = Path(data["layers"][kind]["file"])
-              target.parent.mkdir(parents=True,exist_ok=True)
-              shutil.copyfile(tmp/(kind+".png"), target)
+          # Conserver la série précédente pour les navigateurs ayant encore son manifeste en cache.
+          prior = Path("metadata.json")
+          keep = set()
+          if prior.exists():
+              previous = json.loads(prior.read_text())
+              for e in previous.get("echeances", [previous]):
+                  keep.update(Path(v["file"]).parent for v in e["layers"].values())
+          for e in data["echeances"]:
+              for v in e["layers"].values():
+                  target = Path(v["file"])
+                  keep.add(target.parent)
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copyfile(tmp/target, target)
+          for folder in Path("snapshots").iterdir():
+              if folder.is_dir() and folder not in keep:
+                  shutil.rmtree(folder)
           shutil.copyfile(tmp/"metadata.json", "metadata.json")
           PY
-          git add metadata.json snapshots/
+          git add -A -- metadata.json snapshots/
           if ! git diff --cached --quiet; then
             git commit -m "Actualiser les images ARPEGE WMS de test"
             git push origin HEAD:refs/heads/arpege-wms-test-data
