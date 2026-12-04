@@ -540,15 +540,6 @@ app.get("/api/observations", async (req, res) => {
 const GITHUB_ACTIONS_TOKEN = process.env.GITHUB_ACTIONS_TOKEN;
 const GITHUB_REPOSITORY = "alexandreguilloux85/meteo-la-rochelle";
 
-// ARPEGE : une simple requête vers GitHub Actions, indépendante des calculs AROME.
-// Ne pas publier cette route sur le service de production avant validation de la branche test.
-if (serviceTest || !hoteRender) {
-    const { creerDeclencheurArpege } = require("./arpege-declencheur");
-    app.post("/api/refresh-arpege", creerDeclencheurArpege({
-        token: (process.env.GITHUB_ARPEGE_ACTIONS_TOKEN || GITHUB_ACTIONS_TOKEN || "").trim(),
-        origine: hoteRender ? "https://" + hoteRender : null
-    }));
-}
 let derniereDemandeManuelleArome = 0;
 
 // Le bouton AROME demande une vérification sur Render, sans workflow de calcul.
