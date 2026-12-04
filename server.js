@@ -539,7 +539,6 @@ app.get("/api/observations", async (req, res) => {
 // Publication des données sur GitHub : les Actions ne servent qu'au déploiement.
 const GITHUB_ACTIONS_TOKEN = process.env.GITHUB_ACTIONS_TOKEN;
 const GITHUB_REPOSITORY = "alexandreguilloux85/meteo-la-rochelle";
-
 let derniereDemandeManuelleArome = 0;
 
 // Le bouton AROME demande une vérification sur Render, sans workflow de calcul.
