@@ -14,7 +14,7 @@
             pane.style.pointerEvents = "none";
         }
         let metadata = null, pending = null, loadedAt = 0, revision = 0;
-        const layers = {};
+        const layers = {}, urls = {};
         const failures = new Set();
         const active = kind => map.getZoom() === ZOOM && controls[kind].checked;
         function remove(kind) {
@@ -68,11 +68,12 @@
             for (const kind of wanted) {
                 if (!active(kind)) continue;
                 const url = BASE + m.layers[kind].file;
-                if (layers[kind]?.getUrl() !== url || failures.has(kind)) {
+                if (urls[kind] !== url || failures.has(kind)) {
                     remove(kind);
                     failures.delete(kind);
                     const layer = L.imageOverlay(url, m.bounds, {pane:"arpegeWms-" + kind, interactive:false, opacity:1, alt:kind === "vent" ? "Vent ARPEGE à 10 m" : "Isobares ARPEGE"});
                     layers[kind] = layer;
+                    urls[kind] = url;
                     layer.on("error", () => { if (layers[kind] === layer && active(kind)) {failures.add(kind); displayStatus(m);} });
                     layer.on("load", () => { if (layers[kind] === layer && active(kind)) {failures.delete(kind); displayStatus(m);} });
                 }
