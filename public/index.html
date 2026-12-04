@@ -67,9 +67,9 @@
             <div class="commandes-actualisation">
                 <label for="stationObservations">Station</label>
                 <select id="stationObservations">
-                    <option value="17300009" selected>La Rochelle</option>
-                    <option value="85060002">Château d’Olonne</option>
-                    <option value="85163001">Noirmoutier</option>
+                    <option value="17300009" data-lat="46.178000" data-lon="-1.193167" selected>La Rochelle</option>
+                    <option value="85060002" data-lat="46.477167" data-lon="-1.725833">Château d’Olonne</option>
+                    <option value="85163001" data-lat="47.004667" data-lon="-2.257167">Noirmoutier</option>
                 </select>
                 <button type="button" data-refresh="observations">Station de vent</button>
                 <button type="button" data-refresh="radar">Radar</button>
@@ -461,7 +461,7 @@
     <script src="arome-pi.js?v=20261123"></script>
     <script src="arome-calcul-point.js"></script>
     <script src="marees.js?v=20261129-ports"></script>
-    <script src="app.js?v=20261130-zones-arome"></script>
+    <script src="app.js?v=20261204-stations"></script>
     <script src="fronts-navicap.js?v=20261202"></script>
 
 </body>
