@@ -181,7 +181,7 @@ jobs:
                   file.parent.mkdir(parents=True,exist_ok=True)
                   image.save(file,optimize=True)
                   entry["layers"][kind]={"layer":layer["name"],"style":style,"crs_source":crs,"bytes":file.stat().st_size,"seconds":round(time.monotonic()-started,2),"file":str(file.relative_to(out))}
-                  print(kind, metadata["layers"][kind])
+                  print(iso(valid), kind, entry["layers"][kind], flush=True)
               metadata["echeances"].append(entry)
           # Ancienne structure maintenue pour les navigateurs ayant l'ancien JS.
           metadata.update(metadata["echeances"][0])
