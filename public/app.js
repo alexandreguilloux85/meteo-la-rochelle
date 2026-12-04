@@ -462,6 +462,24 @@ function initialiserCarteRadar() {
     // Le marqueur, la frise AROME et la prévision immédiate partagent le même point.
     chargerPrevisionsAuPoint(positionCourante);
 
+    // Les couches de prévisions ARPEGE ne modifient pas les clics AROME.
+    window.initialiserCouchesArpege?.(carteRadar);
+    const choixRadar = document.getElementById("afficherRadar");
+    if (choixRadar) {
+        choixRadar.checked = true;
+        choixRadar.addEventListener("change", () => {
+            if (!choixRadar.checked) {
+                if (coucheRadar && carteRadar.hasLayer(coucheRadar)) carteRadar.removeLayer(coucheRadar);
+                document.getElementById("radarMiseAJour").textContent = "Radar désactivé";
+            } else {
+                if (coucheRadar && !carteRadar.hasLayer(coucheRadar)) coucheRadar.addTo(carteRadar);
+                if (dateRadarAffichee) afficherDateRadar(dateRadarAffichee);
+                else document.getElementById("radarMiseAJour").textContent = "Chargement…";
+                chargerRadar();
+            }
+        });
+    }
+
     // Chargement radar
     chargerRadar();
 
@@ -875,12 +893,21 @@ async function appliquerMetadataRadar(metadata) {
             pane: "radarImagePane",
             updateWhenIdle: true,
             keepBuffer: 2
-        }).addTo(carteRadar);
-    } else if (coucheRadar.options && coucheRadar.options._url !== urlTuiles) {
+        });
+        if (radarEstActif()) coucheRadar.addTo(carteRadar);
+    } else if (coucheRadar._url !== urlTuiles) {
         coucheRadar.setUrl(urlTuiles);
     }
 
     dateRadarAffichee = dateRadar;
+    if (radarEstActif()) afficherDateRadar(dateRadar);
+}
+
+function radarEstActif() {
+    return document.getElementById("afficherRadar")?.checked !== false;
+}
+
+function afficherDateRadar(dateRadar) {
     const date = new Date(dateRadar);
     document.getElementById("radarMiseAJour").textContent =
         "Radar : " + date.toLocaleString("fr-FR", {
@@ -891,6 +918,7 @@ async function appliquerMetadataRadar(metadata) {
 let promesseChargementRadar = null;
 
 async function chargerRadar(forcerVerification = false) {
+    if (!radarEstActif() && !forcerVerification) return false;
     // Le bouton manuel doit vérifier Météo-France même si le
     // chargement automatique d'un radar est encore en cours.
     if (promesseChargementRadar) {
@@ -964,7 +992,7 @@ async function chargerRadarInterne(forcerVerification) {
         };
     } catch (erreur) {
         console.error("Erreur chargement radar XYZ :", erreur);
-        if (!lireCacheLocal(CLE_CACHE_RADAR)) {
+        if (radarEstActif() && !lireCacheLocal(CLE_CACHE_RADAR)) {
             statut.textContent = "Radar indisponible · aucune image en cache";
         }
         return { echec: true, erreur: erreur.message };
