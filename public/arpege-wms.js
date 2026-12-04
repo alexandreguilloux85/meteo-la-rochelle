@@ -133,6 +133,24 @@
         range.addEventListener("change", () => choose(Number(range.value)));
         previous.addEventListener("click", () => choose(Number(range.value)-1));
         next.addEventListener("click", () => choose(Number(range.value)+1));
+        const refreshButton = document.getElementById("actualiserArpege");
+        let returnFromDispatch = false;
+        refreshButton?.addEventListener("click", () => {
+            const target = new URL("arpege-actualiser.html", window.location.href);
+            window.open(target.href, "_blank", "noopener,noreferrer");
+            returnFromDispatch = true;
+            const general = document.getElementById("workflowTriggerStatus");
+            if (general) {
+                general.dataset.action = "arpege";
+                general.textContent = "ARPEGE : lancer la récupération dans la page GitHub dédiée. Les anciennes cartes restent affichées.";
+            }
+        });
+        window.addEventListener("focus", () => {
+            if (returnFromDispatch && enabled()) {
+                loadedAt = 0;
+                update();
+            }
+        });
         map.on("zoomend", update);
         Object.values(controls).forEach(control => control.addEventListener("change", update));
         zoomButton.addEventListener("click", () => map.setZoom(ZOOM));
