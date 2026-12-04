@@ -2117,6 +2117,8 @@ app.get("/api/meteo/status", (req, res) => {
 
 if (!hoteRender || serviceProduction || serviceTest) {
     const service = serviceProduction ? "production" : serviceTest ? "test" : null;
+    // ARPEGE : transmettre uniquement une demande à GitHub Actions.
+    if (serviceTest) require("./arpege-actualisation").installerArpege(app, { service });
     require("./arome-pi-vent").installerAromePiVent(app, {
         apiKey: process.env.METEO_AROME_PI_API_KEY?.trim(),
         calculerPrevisionsArome,
