@@ -134,28 +134,13 @@
         previous.addEventListener("click", () => choose(Number(range.value)-1));
         next.addEventListener("click", () => choose(Number(range.value)+1));
         const refreshButton = document.getElementById("actualiserArpege");
-        refreshButton?.addEventListener("click", async () => {
+        refreshButton?.addEventListener("click", () => {
+            window.open("https://github.com/alexandreguilloux85/meteo-la-rochelle/actions/workflows/test-arpege-wms.yml", "_blank", "noopener,noreferrer");
             const general = document.getElementById("workflowTriggerStatus");
-            if (!general) return;
-            refreshButton.disabled = true;
-            general.dataset.action = "arpege";
-            general.textContent = "Demande ARPEGE en cours…";
-            try {
-                const response = await fetch("/api/refresh-arpege", {
-                    method:"POST", cache:"no-store", signal:AbortSignal.timeout(30000)
-                });
-                const data = await response.json();
-                if (general.dataset.action !== "arpege") return;
-                const count = Number.isInteger(data.demandes) ? " (" + data.demandes + "/" + data.limite + " demandes aujourd’hui)" : "";
-                general.textContent = (response.ok && data.succes ? data.message : data.erreur || "Actualisation ARPEGE impossible.") + count;
-                if (response.ok && data.succes) {
-                    loadedAt = 0;
-                    // Contrôle au retour sur la page ou au changement d'échéance ; aucun polling supplémentaire.
-                    if (enabled()) update();
-                }
-            } catch (error) {
-                if (general.dataset.action === "arpege") general.textContent = "Déclenchement ARPEGE indisponible. Anciennes cartes conservées.";
-            } finally { refreshButton.disabled = false; }
+            if (general) {
+                general.dataset.action = "arpege";
+                general.textContent = "ARPEGE : ouvrir la dernière exécution GitHub et choisir Re-run all jobs. Les anciennes cartes restent disponibles.";
+            }
         });
         window.addEventListener("focus", () => {
             if (enabled()) { loadedAt = 0; update(); }
