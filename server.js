@@ -465,7 +465,8 @@ const OBSERVATIONS_TTL_MS = 5 * 60 * 1000;
 const STATION_OBSERVATIONS_PAR_DEFAUT = "17300009";
 const observationsParStation = new Map([
     [STATION_OBSERVATIONS_PAR_DEFAUT, {}],
-    ["85060002", {}]
+    ["85060002", {}],
+    ["85163001", {}]
 ]);
 
 async function obtenirObservations({
