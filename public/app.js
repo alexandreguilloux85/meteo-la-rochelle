@@ -327,6 +327,35 @@ function afficherZonePrevisions(limites, texte, couleur, pane) {
     }).addTo(carteRadar);
 }
 
+const pointsStations = new Map();
+
+function actualiserCouleurStations() {
+    for (const [id, point] of pointsStations) {
+        point.setStyle({ fillColor: id === selecteurStation.value ? "#00843d" : "#000000" });
+    }
+}
+
+function afficherStationsRadar() {
+    // Les points restent visibles au-dessus du repère AROME, même au même endroit.
+    const pane = carteRadar.createPane("stationsPane");
+    pane.style.zIndex = 450;
+    pane.style.pointerEvents = "none";
+
+    for (const option of selecteurStation.options) {
+        const { lat, lon } = option.dataset;
+        const point = L.circleMarker([Number(lat), Number(lon)], {
+            pane: "stationsPane",
+            radius: 4,
+            color: "#ffffff",
+            weight: 1,
+            fillOpacity: 1,
+            interactive: false
+        }).addTo(carteRadar);
+        pointsStations.set(option.value, point);
+    }
+    actualiserCouleurStations();
+}
+
 function initialiserCarteRadar() {
 
     const couleurRadar = "#ff9999";
@@ -389,6 +418,8 @@ function initialiserCarteRadar() {
             offset: [0, -8]
         }
     );
+
+    afficherStationsRadar();
 
     // Clic sur la carte : déplacement du marqueur
     carteRadar.on(
@@ -1793,6 +1824,7 @@ document.querySelectorAll("[data-refresh]").forEach(bouton => {
 });
 
 selecteurStation.addEventListener("change", () => {
+    actualiserCouleurStations();
     document.querySelectorAll("[data-id-station]").forEach(element => {
         element.textContent = selecteurStation.value;
     });
