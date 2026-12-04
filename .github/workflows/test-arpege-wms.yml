@@ -28,9 +28,11 @@ jobs:
         run: |
           node --check public/app.js
           node --check public/arpege-wms.js
+          node --check public/arpege-declenchement.js
       - name: Installer Pillow
         run: python -m pip install Pillow
       - name: Interroger ARPEGE WMS et générer un aperçu
+        id: wms
         env:
           METEO_ARPEGE_API_KEY: ${{ secrets.METEO_ARPEGE_API_KEY }}
           METEO_API_KEY: ${{ secrets.METEO_API_KEY }}
@@ -53,16 +55,29 @@ jobs:
           base = "https://public-api.meteofrance.fr/public/arpege/1.0/wms/MF-NWP-GLOBAL-ARPEGE-01-GLOBE-WMS/"
           def get(action, params):
               req = Request(base + action + "?" + urlencode(params), headers={"apikey": key, "Accept": "image/png" if action == "GetMap" else "application/xml"})
-              try:
-                  with urlopen(req, timeout=60) as response:
-                      data = response.read(12 * 1024 * 1024 + 1)
-                      if len(data) > 12 * 1024 * 1024:
-                          raise SystemExit("Réponse WMS trop volumineuse")
-                      return data
-              except HTTPError as exc:
-                  raise SystemExit(f"{action} : HTTP {exc.code}. Vérifier la souscription ARPEGE si 401/403.") from None
-              except URLError:
-                  raise SystemExit(f"{action} : connexion impossible") from None
+              for attempt in range(3):
+                  try:
+                      with urlopen(req, timeout=45) as response:
+                          data = response.read(12 * 1024 * 1024 + 1)
+                          if len(data) > 12 * 1024 * 1024:
+                              raise SystemExit("Réponse WMS trop volumineuse")
+                          return data
+                  except HTTPError as exc:
+                      code = exc.code
+                      if code not in (429, 500, 502, 503, 504) or attempt == 2:
+                          raise SystemExit(f"{action} : HTTP {code}. Anciennes cartes conservées.") from None
+                      delay = 3 * (attempt + 1)
+                      try:
+                          delay = max(delay, min(30, int(exc.headers.get("Retry-After", "0"))))
+                      except ValueError:
+                          pass
+                      print(f"{action} : HTTP {code}, nouvelle tentative dans {delay}s", flush=True)
+                      time.sleep(delay)
+                  except (URLError, TimeoutError):
+                      if attempt == 2:
+                          raise SystemExit(f"{action} : connexion impossible. Anciennes cartes conservées.") from None
+                      time.sleep(3 * (attempt + 1))
+
 
           raw = get("GetCapabilities", {"service":"WMS","version":"1.3.0","language":"fre"})
           root = ET.fromstring(raw)
@@ -133,6 +148,25 @@ jobs:
           runs = sorted(t for t in common("reference_time") if t <= now)
           if not runs: raise SystemExit("Aucun réseau commun dans le catalogue")
           run = runs[-1]
+          # Éviter de retélécharger 18 PNG si le même réseau complet est déjà publié.
+          try:
+              req = Request("https://raw.githubusercontent.com/alexandreguilloux85/meteo-la-rochelle/arpege-wms-test-data/metadata.json",
+                            headers={"Cache-Control":"no-cache"})
+              with urlopen(req, timeout=10) as response:
+                  prior = json.load(response)
+              entries = prior.get("echeances", [])
+              validities = [datetime.fromisoformat(e["validite"].replace("Z","+00:00")) for e in entries]
+              prior_run = datetime.fromisoformat(prior["modele"].replace("Z","+00:00"))
+              if (prior_run >= run and len(entries) == 9
+                  and all(b-a == timedelta(hours=6) for a,b in zip(validities,validities[1:]))
+                  and validities[-1] >= now+timedelta(hours=36)
+                  and all(set(e["layers"]) == {"vent","pression"} for e in entries)):
+                  print("Dernier modèle déjà publié, aucune nouvelle image nécessaire :", prior["modele"])
+                  with open(os.environ["GITHUB_OUTPUT"],"a") as output:
+                      output.write("updated=false\\n")
+                  raise SystemExit(0)
+          except (OSError, ValueError, KeyError, TypeError):
+              print("Pas de manifeste précédent exploitable ; récupération normale.")
           times = sorted(t for t in common("time") if run <= t <= run+timedelta(hours=102))
           if not times: raise SystemExit("Aucune échéance commune")
           # Prévisions sur les 48 prochaines heures, à pas de 6 h UTC.
@@ -200,6 +234,8 @@ jobs:
           </script></html>"""
           (out/"index.html").write_text(preview.replace("METADATA",json.dumps(metadata).replace("<","\\u003c")),encoding="utf-8")
           print("Test terminé :", metadata["modele"], len(metadata["echeances"]), "échéances")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as output:
+              output.write("updated=true\\n")
           PY
       - name: Conserver les résultats et le catalogue (sans publication Pages)
         if: always()
@@ -210,7 +246,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
       - name: Publier les PNG validés sur une branche de données indépendante
-        if: success()
+        if: success() && steps.wms.outputs.updated == 'true'
         shell: bash
         run: |
           set -euo pipefail
