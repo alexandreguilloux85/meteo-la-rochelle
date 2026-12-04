@@ -1,0 +1,34 @@
+{
+  "source": "Météo-France",
+  "modele": "2026-12-04T12:00:00Z",
+  "validite": "2026-12-04T21:00:00Z",
+  "bounds": [
+    [
+      35,
+      -30
+    ],
+    [
+      60,
+      15
+    ]
+  ],
+  "zoom": 5,
+  "layers": {
+    "vent": {
+      "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
+      "style": "UV__HEIGHT__BEAUF_NO_SHADING",
+      "crs_source": "EPSG:4326",
+      "bytes": 205903,
+      "seconds": 2.14,
+      "file": "snapshots/20261204T120000Z-20261204T210000Z/vent.png"
+    },
+    "pression": {
+      "layer": "PRESSURE__MEAN_SEA_LEVEL",
+      "style": "P__SEA__NO_SHADING",
+      "crs_source": "EPSG:4326",
+      "bytes": 101520,
+      "seconds": 1.48,
+      "file": "snapshots/20261204T120000Z-20261204T210000Z/pression.png"
+    }
+  }
+}
