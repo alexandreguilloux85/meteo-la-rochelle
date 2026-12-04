@@ -67,6 +67,37 @@
             padding: 6px 10px;
             font-size: 13px;
         }
+        .echeances-arpege {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px 10px;
+            justify-content: flex-start;
+        }
+        .echeances-arpege input[type="range"] {
+            width: min(230px, 42vw);
+            min-width: 0;
+            margin: 0;
+            padding: 0;
+            flex: 0 0 auto;
+            accent-color: #1677b8;
+        }
+        .echeances-arpege button {
+            border: 1px solid #cbd5e0;
+            background: #1677b8;
+            color: white;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .echeances-arpege button:disabled {
+            opacity: .45;
+            cursor: default;
+        }
+        .echeances-arpege output {
+            color: #536579;
+            font-size: 13px;
+            font-weight: bold;
+        }
     </style>
 
 </head>
@@ -215,6 +246,13 @@
                 <label><input id="afficherVentArpege" type="checkbox"> Vent ARPEGE</label>
                 <label><input id="afficherPressionArpege" type="checkbox"> Pression ARPEGE</label>
                 <button id="arpegeZoom" type="button">Vue générale (zoom 5)</button>
+            </div>
+            <div class="couches-meteo echeances-arpege" role="group" aria-label="Échéance ARPEGE">
+                <label for="arpegeEcheance">Échéance ARPEGE</label>
+                <button type="button" id="arpegePrecedente" aria-label="Échéance précédente" disabled>‹</button>
+                <input type="range" id="arpegeEcheance" min="0" max="0" step="1" value="0" disabled>
+                <button type="button" id="arpegeSuivante" aria-label="Échéance suivante" disabled>›</button>
+                <output id="arpegeEcheanceTexte" for="arpegeEcheance">Activer une couche au zoom 5</output>
             </div>
             <p id="arpegeWmsStatut" class="statut-actualisation" role="status" aria-live="polite">ARPEGE disponible au zoom 5</p>
             <div id="carteRadar" style="height: 450px; width: 100%;"></div>
@@ -500,7 +538,7 @@
     <script src="arome-pi.js?v=20261123"></script>
     <script src="arome-calcul-point.js"></script>
     <script src="marees.js?v=20261129-ports"></script>
-    <script src="arpege-wms.js?v=20261204"></script>
+    <script src="arpege-wms.js?v=20261204-echeances"></script>
     <script src="app.js?v=20261204-arpege-wms"></script>
     <script src="fronts-navicap.js?v=20261202"></script>
 
