@@ -28,9 +28,64 @@ jobs:
         run: |
           node --check public/app.js
           node --check public/arpege-wms.js
+      - name: Compter les demandes ARPEGE du jour (maximum 50)
+        id: quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import base64, json, os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
+
+          url = "https://api.github.com/repos/alexandreguilloux85/meteo-la-rochelle/contents/quota.json"
+          branch = "arpege-wms-test-data"
+          headers = {"Authorization":"Bearer "+os.environ["GH_TOKEN"],
+                     "Accept":"application/vnd.github+json","Content-Type":"application/json",
+                     "X-GitHub-Api-Version":"2022-11-28"}
+          day = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+          sha = None
+          count = 0
+          try:
+              with urlopen(Request(url+"?ref="+branch,headers=headers),timeout=15) as response:
+                  result = json.load(response)
+              sha = result["sha"]
+              old = json.loads(base64.b64decode(result["content"]))
+              if old["jour"] == day:
+                  count = old["demandes"]
+                  if type(count) is not int or count < 0:
+                      raise ValueError("Compteur ARPEGE invalide")
+          except HTTPError as exc:
+              if exc.code != 404:
+                  raise
+          allowed = count < 50
+          if allowed:
+              count += 1
+              quota = {"jour":day,"demandes":count,"limite":50}
+              payload = {"message":"Quota ARPEGE "+day+" : "+str(count)+"/50",
+                         "content":base64.b64encode(json.dumps(quota).encode()).decode(),
+                         "branch":branch}
+              if sha:
+                  payload["sha"] = sha
+              with urlopen(Request(url, data=json.dumps(payload).encode(),headers=headers,method="PUT"),timeout=15) as response:
+                  if response.status not in (200,201):
+                      raise RuntimeError("Écriture du quota impossible")
+          message = f"ARPEGE : {count}/50 demandes le {day} (Europe/Paris)"
+          if not allowed:
+              message += " — limite atteinte, aucun appel Météo-France."
+          print(message)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print("allowed="+str(allowed).lower(),file=out)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+              print(message,file=summary)
+          PY
       - name: Installer Pillow
+        if: steps.quota.outputs.allowed == 'true'
         run: python -m pip install Pillow
       - name: Interroger ARPEGE WMS et générer un aperçu
+        if: steps.quota.outputs.allowed == 'true'
         id: wms
         env:
           METEO_ARPEGE_API_KEY: ${{ secrets.METEO_ARPEGE_API_KEY }}
@@ -237,7 +292,7 @@ jobs:
               output.write("updated=true\n")
           PY
       - name: Conserver les résultats et le catalogue (sans publication Pages)
-        if: always()
+        if: always() && steps.quota.outputs.allowed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: arpege-wms-test
