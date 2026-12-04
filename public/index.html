@@ -124,7 +124,7 @@
             <div class="entete-bloc">
                 <div>
                     <h2>Actualiser les données</h2>
-                    <p>La station et les tuiles radar nationales sont servies par Render. AROME reste publié sur GitHub Pages.</p>
+                    <p>La station et les tuiles radar nationales sont servies par Render. AROME reste publié sur GitHub Pages et ARPEGE est récupéré par GitHub Actions.</p>
                 </div>
             </div>
             <div class="commandes-actualisation">
@@ -137,6 +137,7 @@
                 <button type="button" data-refresh="observations">Station de vent</button>
                 <button type="button" data-refresh="radar">Radar</button>
                 <button type="button" data-refresh="arome">Prévisions AROME</button>
+                <button type="button" id="actualiserArpege">Prévisions ARPEGE</button>
             </div>
             <p id="workflowTriggerStatus" class="statut-actualisation" role="status" aria-live="polite"></p>
         </section>
@@ -538,7 +539,7 @@
     <script src="arome-pi.js?v=20261123"></script>
     <script src="arome-calcul-point.js"></script>
     <script src="marees.js?v=20261129-ports"></script>
-    <script src="arpege-wms.js?v=20261204-echeances"></script>
+    <script src="arpege-wms.js?v=20261204-actualisation"></script>
     <script src="app.js?v=20261204-arpege-wms"></script>
     <script src="fronts-navicap.js?v=20261202"></script>
 
