@@ -2,8 +2,8 @@
 (function () {
     "use strict";
     const BASE = "https://raw.githubusercontent.com/alexandreguilloux85/meteo-la-rochelle/arpege-wms-test-data/";
-    const ZOOM = 5;
-    window.initialiserCouchesArpege = function (map) {
+    const ZOOM_REFERENCE = 5;
+    window.initialiserCouchesArpege = function (map, changerModeCarte = () => {}) {
         const controls = {vent: document.getElementById("afficherVentArpege"), pression: document.getElementById("afficherPressionArpege")};
         const status = document.getElementById("arpegeWmsStatut");
         const zoomButton = document.getElementById("arpegeZoom");
@@ -16,11 +16,13 @@
             const pane = map.createPane("arpegeWms-" + kind);
             pane.style.zIndex = z;
             pane.style.pointerEvents = "none";
+            // Les barbules WMS claires sont assombries localement, sans recréer les PNG.
+            if (kind === "vent") pane.style.filter = "brightness(0.45) saturate(1.2)";
         }
         let metadata = null, pending = null, loadedAt = 0, revision = 0, selectedDate = null;
         const layers = {}, urls = {};
         const failures = new Set(), loading = new Set();
-        const active = kind => map.getZoom() === ZOOM && controls[kind].checked;
+        const active = kind => controls[kind].checked;
         const enabled = () => Object.keys(controls).some(active);
         function remove(kind) {
             if (layers[kind] && map.hasLayer(layers[kind])) map.removeLayer(layers[kind]);
@@ -36,7 +38,7 @@
                     new RegExp("^snapshots/[0-9TZ-]+/" + k + "\\.png$").test(e.layers[k].file));
         }
         function normalize(m) {
-            if (m?.zoom !== ZOOM || m?.source !== "Météo-France" ||
+            if (m?.zoom !== ZOOM_REFERENCE || m?.source !== "Météo-France" ||
                 !Number.isFinite(Date.parse(m.modele)) || JSON.stringify(m.bounds) !== "[[35,-30],[60,15]]")
                 throw new Error("Métadonnées ARPEGE invalides");
             // Compatibilité avec le premier test (une seule échéance).
@@ -65,7 +67,7 @@
             range.disabled = !enabled() || entries.length < 2;
             previous.disabled = range.disabled || index === 0;
             next.disabled = range.disabled || index >= entries.length-1;
-            output.textContent = entries[index] && enabled() ? date(entries[index].validite) + " (heure locale)" : "Activer une couche au zoom 5";
+            output.textContent = entries[index] && enabled() ? date(entries[index].validite) + " (heure locale)" : "Activer une couche ARPEGE";
             range.setAttribute("aria-valuetext", output.textContent);
         }
         function displayStatus(m,e) {
@@ -80,8 +82,9 @@
             const ticket = ++revision;
             for (const kind of Object.keys(controls)) if (!active(kind)) remove(kind);
             const wanted = Object.keys(controls).filter(active);
+            changerModeCarte(wanted.length > 0);
             if (!wanted.length) {
-                status.textContent = map.getZoom() === ZOOM ? "ARPEGE : couches désactivées" : "ARPEGE disponible au zoom 5";
+                status.textContent = "ARPEGE : couches désactivées";
                 syncControls();
                 return;
             }
@@ -154,9 +157,10 @@
         window.addEventListener("focus", () => {
             if (enabled()) { loadedAt = 0; update(); }
         });
-        map.on("zoomend", update);
+        // Leaflet redimensionne les mêmes ImageOverlay à chaque zoom.
+        // Aucun rechargement du manifeste ni des PNG lié au zoom.
         Object.values(controls).forEach(control => control.addEventListener("change", update));
-        zoomButton.addEventListener("click", () => map.setZoom(ZOOM));
+        zoomButton.addEventListener("click", () => map.setZoom(ZOOM_REFERENCE));
         update();
     };
 })();

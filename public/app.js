@@ -11,6 +11,9 @@ let graphiqueTemperature = null;
 
 let carteRadar = null;
 let coucheRadar = null;
+let groupeReperesCarte = null;
+let fondCarte = null;
+let modeCarteArpege = false;
 let cercle5Nm = null;
 let cercle15Nm = null;
 let etiquette5Nm = null;
@@ -25,6 +28,7 @@ const URL_SERVEUR_RENDER = window.location.hostname === HOTE_PAGES
 const URL_OBSERVATIONS_RENDER = URL_SERVEUR_RENDER + "/api/observations";
 const URL_RADAR_TUILES = URL_SERVEUR_RENDER + "/api/radar/tiles";
 const URL_RADAR_METADATA = URL_SERVEUR_RENDER + "/api/radar/metadata";
+const URL_FOND_CARTE = "https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}.png?key=cb1_57wq_1_07826fc0a0495a659d44fac5";
 // --------------------------------------------------
 // PREVISIONS AROME
 // --------------------------------------------------
@@ -87,33 +91,33 @@ function reconstruireRadarGraphique(
     };
 
     if (etiquette5Nm) {
-        carteRadar.removeLayer(etiquette5Nm);
+        groupeReperesCarte.removeLayer(etiquette5Nm);
     }
 
     if (etiquette15Nm) {
-        carteRadar.removeLayer(etiquette15Nm);
+        groupeReperesCarte.removeLayer(etiquette15Nm);
     }
 
     if (cercle5Nm) {
-        carteRadar.removeLayer(
+        groupeReperesCarte.removeLayer(
             cercle5Nm
         );
     }
 
     if (cercle15Nm) {
-        carteRadar.removeLayer(
+        groupeReperesCarte.removeLayer(
             cercle15Nm
         );
     }
 
     if (axeNordSud) {
-        carteRadar.removeLayer(
+        groupeReperesCarte.removeLayer(
             axeNordSud
         );
     }
 
     if (axeEstOuest) {
-        carteRadar.removeLayer(
+        groupeReperesCarte.removeLayer(
             axeEstOuest
         );
     }
@@ -146,7 +150,7 @@ function reconstruireRadarGraphique(
             dashArray: "6, 6",
             fill: false
         }
-    ).addTo(carteRadar);
+    ).addTo(groupeReperesCarte);
 
     cercle15Nm = L.circle(
         [centreLat, centreLon],
@@ -158,7 +162,7 @@ function reconstruireRadarGraphique(
             dashArray: "6, 6",
             fill: false
         }
-    ).addTo(carteRadar);
+    ).addTo(groupeReperesCarte);
 
     const nord =
         destinationGeographique(
@@ -185,7 +189,7 @@ function reconstruireRadarGraphique(
                 opacity: 0.75,
                 dashArray: "5, 8"
             }
-        ).addTo(carteRadar);
+        ).addTo(groupeReperesCarte);
 
     const est =
         destinationGeographique(
@@ -212,7 +216,7 @@ function reconstruireRadarGraphique(
                 opacity: 0.75,
                 dashArray: "5, 8"
             }
-        ).addTo(carteRadar);
+        ).addTo(groupeReperesCarte);
         function creerEtiquette(
             centreLat,
             centreLon,
@@ -246,7 +250,7 @@ function reconstruireRadarGraphique(
                     icon: icone,
                     interactive: false
                 }
-            ).addTo(carteRadar);
+            ).addTo(groupeReperesCarte);
         }
 }
 
@@ -260,7 +264,7 @@ function actualiserFlecheVentStation() {
     if (!carteRadar) return;
 
     if (flecheVentStation) {
-        carteRadar.removeLayer(flecheVentStation);
+        groupeReperesCarte.removeLayer(flecheVentStation);
         flecheVentStation = null;
     }
 
@@ -293,7 +297,7 @@ function actualiserFlecheVentStation() {
             color: "#123f70", weight: 4, opacity: 0.92,
             lineCap: "round", lineJoin: "round", interactive: false
         })
-    ]).addTo(carteRadar);
+    ]).addTo(groupeReperesCarte);
 }
 
 // --------------------------------------------------
@@ -310,7 +314,7 @@ function afficherZonePrevisions(limites, texte, couleur, pane) {
         lineCap: "round",
         fill: false,
         interactive: false
-    }).addTo(carteRadar);
+    }).addTo(groupeReperesCarte);
 
     const libelle = document.createElement("span");
     libelle.textContent = texte;
@@ -324,7 +328,7 @@ function afficherZonePrevisions(limites, texte, couleur, pane) {
         }),
         interactive: false,
         keyboard: false
-    }).addTo(carteRadar);
+    }).addTo(groupeReperesCarte);
 }
 
 const pointsStations = new Map();
@@ -350,10 +354,26 @@ function afficherStationsRadar() {
             weight: 1,
             fillOpacity: 1,
             interactive: false
-        }).addTo(carteRadar);
+        }).addTo(groupeReperesCarte);
         pointsStations.set(option.value, point);
     }
     actualiserCouleurStations();
+}
+
+// ARPEGE : masquer les repères sans perdre leur état ni leurs mises à jour.
+function appliquerModeCarteArpege(actif) {
+    if (modeCarteArpege === actif) return;
+    modeCarteArpege = actif;
+    if (actif) {
+        carteRadar.removeLayer(groupeReperesCarte);
+    } else {
+        groupeReperesCarte.addTo(carteRadar);
+    }
+    // Une seule couche de fond : on remplace son style, sans empiler de tuiles.
+    const url = actif
+        ? URL_FOND_CARTE.replace("/rastertiles/light_all/", "/light_nolabels/")
+        : URL_FOND_CARTE;
+    fondCarte.setUrl(url);
 }
 
 function initialiserCarteRadar() {
@@ -378,10 +398,13 @@ function initialiserCarteRadar() {
     carteRadar.getPane("radarImagePane").style.zIndex = 350;
 
     // Fond de carte actuel
-    L.tileLayer("https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}.png?key=cb1_57wq_1_07826fc0a0495a659d44fac5", {
+    fondCarte = L.tileLayer(URL_FOND_CARTE, {
         attribution: '&copy; OpenStreetMap contributors',
         maxZoom: 19
     }).addTo(carteRadar);
+
+    // Tous les repères locaux sont regroupés pour être masqués en mode ARPEGE.
+    groupeReperesCarte = L.layerGroup().addTo(carteRadar);
 
     // Les zones restent au-dessus des tuiles radar et laissent passer les clics.
     const nomPaneZones = "zonesPrevisionsPane";
@@ -407,7 +430,7 @@ function initialiserCarteRadar() {
             fillColor: "#00bfff",
             fillOpacity: 1
         }
-    ).addTo(carteRadar);
+    ).addTo(groupeReperesCarte);
 
     actualiserFlecheVentStation();
 
@@ -463,7 +486,7 @@ function initialiserCarteRadar() {
     chargerPrevisionsAuPoint(positionCourante);
 
     // Les couches de prévisions ARPEGE ne modifient pas les clics AROME.
-    window.initialiserCouchesArpege?.(carteRadar);
+    window.initialiserCouchesArpege?.(carteRadar, appliquerModeCarteArpege);
     const choixRadar = document.getElementById("afficherRadar");
     if (choixRadar) {
         choixRadar.checked = true;
