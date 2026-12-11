@@ -1,0 +1,336 @@
+name: Actualiser ARPEGE WMS (vent et pression)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-arpege-wms.yml'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [arpege-wms-refresh]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: arpege-wms-data
+  cancel-in-progress: false
+
+jobs:
+  publish-wms:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Charger le code de production
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Vérifier la syntaxe JavaScript
+        run: |
+          node --check public/app.js
+          node --check public/arpege-wms.js
+          node --check server.js
+          node --check arpege-actualisation.js
+          node --test test/arpege-actualisation.test.js
+      - name: Compter les demandes ARPEGE du jour (maximum 50)
+        id: quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import base64, json, os
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
+
+          url = "https://api.github.com/repos/alexandreguilloux85/meteo-la-rochelle/contents/quota.json"
+          branch = "arpege-wms-data"
+          headers = {"Authorization":"Bearer "+os.environ["GH_TOKEN"],
+                     "Accept":"application/vnd.github+json","Content-Type":"application/json",
+                     "X-GitHub-Api-Version":"2022-11-28"}
+          day = datetime.now(ZoneInfo("Europe/Paris")).date().isoformat()
+          sha = None
+          count = 0
+          try:
+              with urlopen(Request(url+"?ref="+branch,headers=headers),timeout=15) as response:
+                  result = json.load(response)
+              sha = result["sha"]
+              old = json.loads(base64.b64decode(result["content"]))
+              if old["jour"] == day:
+                  count = old["demandes"]
+                  if type(count) is not int or count < 0:
+                      raise ValueError("Compteur ARPEGE invalide")
+          except HTTPError as exc:
+              if exc.code != 404:
+                  raise
+          allowed = count < 50
+          if allowed:
+              count += 1
+              quota = {"jour":day,"demandes":count,"limite":50}
+              payload = {"message":"Quota ARPEGE "+day+" : "+str(count)+"/50",
+                         "content":base64.b64encode(json.dumps(quota).encode()).decode(),
+                         "branch":branch}
+              if sha:
+                  payload["sha"] = sha
+              with urlopen(Request(url, data=json.dumps(payload).encode(),headers=headers,method="PUT"),timeout=15) as response:
+                  if response.status not in (200,201):
+                      raise RuntimeError("Écriture du quota impossible")
+          message = f"ARPEGE : {count}/50 demandes le {day} (Europe/Paris)"
+          if not allowed:
+              message += " — limite atteinte, aucun appel Météo-France."
+          print(message)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print("allowed="+str(allowed).lower(),file=out)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as summary:
+              print(message,file=summary)
+          PY
+      - name: Installer Pillow
+        if: steps.quota.outputs.allowed == 'true'
+        run: python -m pip install Pillow
+      - name: Récupérer et vérifier les PNG ARPEGE
+        if: steps.quota.outputs.allowed == 'true'
+        id: wms
+        env:
+          METEO_ARPEGE_API_KEY: ${{ secrets.METEO_ARPEGE_API_KEY }}
+          METEO_API_KEY: ${{ secrets.METEO_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os, json, math, re, time, io
+          from datetime import datetime, timezone, timedelta
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+          from urllib.parse import urlencode
+          from urllib.error import HTTPError, URLError
+          from xml.etree import ElementTree as ET
+          from PIL import Image
+
+          out = Path("arpege-wms-output")
+          out.mkdir(exist_ok=True)
+          key = os.environ.get("METEO_ARPEGE_API_KEY") or os.environ.get("METEO_API_KEY")
+          if not key:
+              raise SystemExit("Secret METEO_ARPEGE_API_KEY absent : ajouter une clé autorisée pour API Modèle ARPEGE.")
+          base = "https://public-api.meteofrance.fr/public/arpege/1.0/wms/MF-NWP-GLOBAL-ARPEGE-01-GLOBE-WMS/"
+          def get(action, params):
+              req = Request(base + action + "?" + urlencode(params), headers={"apikey": key, "Accept": "image/png" if action == "GetMap" else "application/xml"})
+              for attempt in range(3):
+                  try:
+                      with urlopen(req, timeout=45) as response:
+                          data = response.read(12 * 1024 * 1024 + 1)
+                          if len(data) > 12 * 1024 * 1024:
+                              raise SystemExit("Réponse WMS trop volumineuse")
+                          return data
+                  except HTTPError as exc:
+                      code = exc.code
+                      if code not in (429, 500, 502, 503, 504) or attempt == 2:
+                          raise SystemExit(f"{action} : HTTP {code}. Anciennes cartes conservées.") from None
+                      delay = 3 * (attempt + 1)
+                      try:
+                          delay = max(delay, min(30, int(exc.headers.get("Retry-After", "0"))))
+                      except ValueError:
+                          pass
+                      print(f"{action} : HTTP {code}, nouvelle tentative dans {delay}s", flush=True)
+                      time.sleep(delay)
+                  except (URLError, TimeoutError):
+                      if attempt == 2:
+                          raise SystemExit(f"{action} : connexion impossible. Anciennes cartes conservées.") from None
+                      time.sleep(3 * (attempt + 1))
+
+
+          raw = get("GetCapabilities", {"service":"WMS","version":"1.3.0","language":"fre"})
+          root = ET.fromstring(raw)
+          for el in root.iter():
+              el.tag = el.tag.split("}")[-1]
+          def catalog(layer, inherited=None):
+              inherited = inherited or {"crs": [], "dimensions": {}, "styles": {}}
+              crs = sorted(set(inherited["crs"] + [s for e in layer.findall("CRS") for s in (e.text or "").split()]))
+              dims = {**inherited["dimensions"], **{e.get("name","").lower(): {"values":e.text or "", "default":e.get("default")} for e in layer.findall("Dimension")}}
+              styles = {**inherited["styles"], **{e.findtext("Name"): e.findtext("Title","") for e in layer.findall("Style") if e.findtext("Name")}}
+              name = layer.findtext("Name")
+              if name:
+                  yield {"name":name, "title":layer.findtext("Title",""), "crs":crs,"dimensions":dims,"styles":styles}
+              for child in layer.findall("Layer"):
+                  yield from catalog(child, {"crs":crs,"dimensions":dims,"styles":styles})
+          layers = list(catalog(root.find("./Capability/Layer")))
+          (out/"catalogue.json").write_text(json.dumps(layers, ensure_ascii=False, indent=2))
+          print("Couches annoncées :", len(layers))
+          def select(kind):
+              candidates = []
+              for layer in layers:
+                  name = layer["name"].upper()
+                  if kind == "vent":
+                      if "SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND" not in name or "WIND" not in name or any(s in name for s in ("GUST","COMPONENT","DIRECTION")):
+                          continue
+                  elif "MEAN_SEA_LEVEL" not in name or "PRESSURE" not in name:
+                      continue
+                  for style,title in layer["styles"].items():
+                      desc = (style+" "+title).upper()
+                      if kind == "vent":
+                          score = 10 if any(s in desc for s in ("BARB","ARROW","FLECH","FLÈCH","VECT")) else 0
+                      else:
+                          score = 10 if any(s in desc for s in ("NO_SHADING","SANS REMPLISSAGE","CONTOUR","ISOLIGNE")) and not ("SHADING" in desc and "NO_SHADING" not in desc) and "AVEC REMPLISSAGE" not in desc else 0
+                      if score:
+                          candidates.append((score,layer,style))
+              if not candidates:
+                  raise SystemExit(f"Aucun style adapté pour {kind}. Consulter catalogue.json.")
+              return sorted(candidates,key=lambda x:(-x[0],x[1]["name"],x[2]))[0][1:]
+          selected = {kind:select(kind) for kind in ("vent","pression")}
+          def parse_dates(dim):
+              dates = set()
+              def dt(s):
+                  return datetime.fromisoformat(s.strip().replace("Z","+00:00")).astimezone(timezone.utc)
+              for item in dim.get("values","").split(","):
+                  try:
+                      if "/" not in item:
+                          dates.add(dt(item))
+                      else:
+                          a,b,step = item.split("/")
+                          a,b = dt(a),dt(b)
+                          m = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?",step)
+                          if not m: continue
+                          delta = timedelta(days=int(m[1] or 0),hours=int(m[2] or 0),minutes=int(m[3] or 0),seconds=int(m[4] or 0))
+                          if delta.total_seconds() <= 0: continue
+                          for _ in range(10000):
+                              if a>b: break
+                              dates.add(a); a+=delta
+                  except (ValueError,TypeError):
+                      continue
+              if not dates and dim.get("default"):
+                  try: dates.add(dt(dim["default"]))
+                  except ValueError: pass
+              return dates
+          def common(dim):
+              sets = [parse_dates(l["dimensions"].get(dim,{})) for l,s in selected.values()]
+              return set.intersection(*sets)
+          now = datetime.now(timezone.utc)
+          runs = sorted(t for t in common("reference_time") if t <= now)
+          if not runs: raise SystemExit("Aucun réseau commun dans le catalogue")
+          run = runs[-1]
+          # Éviter de retélécharger 18 PNG si le même réseau complet est déjà publié.
+          try:
+              req = Request("https://raw.githubusercontent.com/alexandreguilloux85/meteo-la-rochelle/arpege-wms-data/metadata.json?t="+str(int(time.time())),
+                            headers={"Cache-Control":"no-cache"})
+              with urlopen(req, timeout=10) as response:
+                  prior = json.load(response)
+              entries = prior.get("echeances", [])
+              validities = [datetime.fromisoformat(e["validite"].replace("Z","+00:00")) for e in entries]
+              prior_run = datetime.fromisoformat(prior["modele"].replace("Z","+00:00"))
+              if (prior_run >= run and len(entries) == 9
+                  and all(b-a == timedelta(hours=6) for a,b in zip(validities,validities[1:]))
+                  and validities[-1] >= now+timedelta(hours=36)
+                  and all(set(e["layers"]) == {"vent","pression"} for e in entries)):
+                  print("Dernier modèle déjà publié, aucune nouvelle image nécessaire :", prior["modele"])
+                  with open(os.environ["GITHUB_OUTPUT"],"a") as output:
+                      output.write("updated=false\n")
+                  raise SystemExit(0)
+          except (OSError, ValueError, KeyError, TypeError):
+              print("Pas de manifeste précédent exploitable ; récupération normale.")
+          times = sorted(t for t in common("time") if run <= t <= run+timedelta(hours=102))
+          if not times: raise SystemExit("Aucune échéance commune")
+          # Prévisions sur les 48 prochaines heures, à pas de 6 h UTC.
+          aligned = [t for t in times if t.hour % 6 == 0 and t.minute == 0 and t.second == 0]
+          if not aligned: raise SystemExit("Aucune échéance à pas de 6 h")
+          first = min(aligned,key=lambda t:abs((t-now).total_seconds()))
+          dates = [first + timedelta(hours=h) for h in range(0,49,6)]
+          if not all(t in aligned for t in dates):
+              raise SystemExit("Les 9 échéances à pas de 6 h ne sont pas toutes disponibles ; conserver la publication précédente.")
+          print("Échéances à récupérer :",len(dates), first, dates[-1])
+          iso = lambda t:t.strftime("%Y-%m-%dT%H:%M:%SZ")
+          west,south,east,north = -30,35,15,60
+          width,height = 1024, 856
+          def merc(lat):
+              return math.log(math.tan(math.pi/4+math.radians(lat)/2))*6378137
+          def mx(lon): return math.radians(lon)*6378137
+          metadata = {"source":"Météo-France", "modele":iso(run),"bounds":[[south,west],[north,east]],"zoom":5,"echeances":[]}
+          for valid in dates:
+              snapshot = run.strftime("%Y%m%dT%H%M%SZ") + "-" + valid.strftime("%Y%m%dT%H%M%SZ")
+              entry = {"validite":iso(valid),"layers":{}}
+              for kind,(layer,style) in selected.items():
+                  crs = "EPSG:3857" if "EPSG:3857" in layer["crs"] else "EPSG:4326"
+                  if crs not in layer["crs"]: raise SystemExit("Projection WMS non compatible")
+                  bbox = [mx(west),merc(south),mx(east),merc(north)] if crs=="EPSG:3857" else [south,west,north,east]
+                  params = {"service":"WMS","version":"1.3.0","crs":crs,"layers":layer["name"],"styles":style,"reference_time":iso(run),"time":iso(valid),"bbox":",".join(map(str,bbox)),"format":"image/png","width":width,"height":height,"transparent":"true"}
+                  if kind=="vent": params["elevation"]="10"
+                  started = time.monotonic()
+                  payload = get("GetMap",params)
+                  if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+                      raise SystemExit(f"{kind} : réponse non PNG (erreur WMS)")
+                  image = Image.open(io.BytesIO(payload)).convert("RGBA")
+                  if image.size != (width,height): raise SystemExit("Dimensions PNG inattendues")
+                  alpha = image.getchannel("A")
+                  if alpha.getextrema()[0] == 255 or alpha.getextrema()[1] == 0:
+                      raise SystemExit(f"{kind} : image opaque ou vide, incompatible avec une superposition")
+                  if crs=="EPSG:4326":
+                      # Reprojection des lignes latitude régulière vers Web Mercator.
+                      projected = Image.new("RGBA",(width,height))
+                      for y in range(height):
+                          m = merc(north)-(y+0.5)/height*(merc(north)-merc(south))
+                          lat = math.degrees(2*math.atan(math.exp(m/6378137))-math.pi/2)
+                          sy = min(height-1,max(0,int((north-lat)/(north-south)*height)))
+                          projected.paste(image.crop((0,sy,width,sy+1)),(0,y))
+                      image = projected
+                  file = out/"snapshots"/snapshot/(kind+".png")
+                  file.parent.mkdir(parents=True,exist_ok=True)
+                  image.save(file,optimize=True)
+                  entry["layers"][kind]={"layer":layer["name"],"style":style,"crs_source":crs,"bytes":file.stat().st_size,"seconds":round(time.monotonic()-started,2),"file":str(file.relative_to(out))}
+                  print(iso(valid), kind, entry["layers"][kind], flush=True)
+              metadata["echeances"].append(entry)
+          # Ancienne structure maintenue pour les navigateurs ayant l'ancien JS.
+          metadata.update(metadata["echeances"][0])
+          total = sum(v["bytes"] for e in metadata["echeances"] for v in e["layers"].values())
+          print("Bilan :", len(metadata["echeances"]), "échéances,", total, "octets PNG")
+          (out/"metadata.json").write_text(json.dumps(metadata,ensure_ascii=False,indent=2))
+          print("Récupération terminée :", metadata["modele"], len(metadata["echeances"]), "échéances")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as output:
+              output.write("updated=true\n")
+          PY
+      - name: Conserver les résultats et le catalogue
+        if: always() && steps.quota.outputs.allowed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: arpege-wms-output
+          path: arpege-wms-output/
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Publier les PNG validés sur une branche de données indépendante
+        if: success() && steps.wms.outputs.updated == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cp arpege-wms-output/metadata.json "$tmp/"
+          cp -R arpege-wms-output/snapshots "$tmp/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags origin arpege-wms-data
+          git switch --detach FETCH_HEAD
+          python - "$tmp" <<'PY'
+          import json, shutil, sys
+          from pathlib import Path
+          tmp = Path(sys.argv[1])
+          data = json.loads((tmp/"metadata.json").read_text())
+          # Conserver la série précédente pour les navigateurs ayant encore son manifeste en cache.
+          prior = Path("metadata.json")
+          keep = set()
+          if prior.exists():
+              previous = json.loads(prior.read_text())
+              for e in previous.get("echeances", [previous]):
+                  keep.update(Path(v["file"]).parent for v in e["layers"].values())
+          for e in data["echeances"]:
+              for v in e["layers"].values():
+                  target = Path(v["file"])
+                  keep.add(target.parent)
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copyfile(tmp/target, target)
+          for folder in Path("snapshots").iterdir():
+              if folder.is_dir() and folder not in keep:
+                  shutil.rmtree(folder)
+          shutil.copyfile(tmp/"metadata.json", "metadata.json")
+          PY
+          git add -A -- metadata.json snapshots/
+          if ! git diff --cached --quiet; then
+            git commit -m "Actualiser les images ARPEGE WMS de production"
+            git push origin HEAD:refs/heads/arpege-wms-data
+          fi

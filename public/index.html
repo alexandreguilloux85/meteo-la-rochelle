@@ -35,6 +35,69 @@
             z-index: 2;
             background: #172b3d;
         }
+
+        /* Commandes compactes de la carte, indépendantes des autres formulaires. */
+        .couches-meteo {
+            justify-content: flex-start;
+            align-items: center;
+            gap: 8px 14px;
+            margin-bottom: 8px;
+        }
+        .couches-meteo label {
+            display: inline-flex;
+            align-items: center;
+            flex: 0 0 auto;
+            gap: 5px;
+            width: auto;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+        .couches-meteo input[type="checkbox"] {
+            flex: 0 0 auto;
+            width: 15px;
+            height: 15px;
+            min-width: 0;
+            padding: 0;
+            margin: 0;
+            cursor: pointer;
+        }
+        .couches-meteo button {
+            flex: 0 0 auto;
+            width: auto;
+            padding: 6px 10px;
+            font-size: 13px;
+        }
+        .echeances-arpege {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 6px 10px;
+            justify-content: flex-start;
+        }
+        .echeances-arpege input[type="range"] {
+            width: min(230px, 42vw);
+            min-width: 0;
+            margin: 0;
+            padding: 0;
+            flex: 0 0 auto;
+            accent-color: #1677b8;
+        }
+        .echeances-arpege button {
+            border: 1px solid #cbd5e0;
+            background: #1677b8;
+            color: white;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .echeances-arpege button:disabled {
+            opacity: .45;
+            cursor: default;
+        }
+        .echeances-arpege output {
+            color: #536579;
+            font-size: 13px;
+            font-weight: bold;
+        }
     </style>
 
 </head>
@@ -61,7 +124,7 @@
             <div class="entete-bloc">
                 <div>
                     <h2>Actualiser les données</h2>
-                    <p>La station et les tuiles radar nationales sont servies par Render. AROME reste publié sur GitHub Pages.</p>
+                    <p>La station et les tuiles radar nationales sont servies par Render. AROME reste publié sur GitHub Pages et ARPEGE est récupéré par GitHub Actions.</p>
                 </div>
             </div>
             <div class="commandes-actualisation">
@@ -74,6 +137,7 @@
                 <button type="button" data-refresh="observations">Station de vent</button>
                 <button type="button" data-refresh="radar">Radar</button>
                 <button type="button" data-refresh="arome">Prévisions AROME</button>
+                <button type="button" id="actualiserArpege">Prévisions ARPEGE</button>
             </div>
             <p id="workflowTriggerStatus" class="statut-actualisation" role="status" aria-live="polite"></p>
         </section>
@@ -178,6 +242,20 @@
                 </span>
             </div>
 
+            <div class="commandes-actualisation couches-meteo" role="group" aria-label="Couches météo de la carte">
+                <label><input id="afficherRadar" type="checkbox" checked> Radar</label>
+                <label><input id="afficherVentArpege" type="checkbox"> Vent ARPEGE</label>
+                <label><input id="afficherPressionArpege" type="checkbox"> Pression ARPEGE</label>
+                <button id="arpegeZoom" type="button">Vue générale (zoom 5)</button>
+            </div>
+            <div class="couches-meteo echeances-arpege" role="group" aria-label="Échéance ARPEGE">
+                <label for="arpegeEcheance">Échéance ARPEGE</label>
+                <button type="button" id="arpegePrecedente" aria-label="Échéance précédente" disabled>‹</button>
+                <input type="range" id="arpegeEcheance" min="0" max="0" step="1" value="0" disabled>
+                <button type="button" id="arpegeSuivante" aria-label="Échéance suivante" disabled>›</button>
+                <output id="arpegeEcheanceTexte" for="arpegeEcheance">Activer une couche ARPEGE</output>
+            </div>
+            <p id="arpegeWmsStatut" class="statut-actualisation" role="status" aria-live="polite">ARPEGE : couches désactivées</p>
             <div id="carteRadar" style="height: 450px; width: 100%;"></div>
 
             <div class="legende-radar" aria-label="Légende des précipitations">
@@ -461,7 +539,8 @@
     <script src="arome-pi.js?v=20261123"></script>
     <script src="arome-calcul-point.js"></script>
     <script src="marees.js?v=20261129-ports"></script>
-    <script src="app.js?v=20261204-stations"></script>
+    <script src="arpege-wms.js?v=20261211-production"></script>
+    <script src="app.js?v=20261211-carte-arpege"></script>
     <script src="fronts-navicap.js?v=20261202"></script>
 
 </body>

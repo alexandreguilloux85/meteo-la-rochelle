@@ -92,3 +92,8 @@ des 24 échéances U/V avec H+1 à H+6 est respecté.
 
 L'API DPPaquetAROME est la prochaine évolution envisagée. Elle ne fait pas
 partie de cette migration.
+
+
+## ARPEGE WMS : vent et pression
+
+Le NAS lance toutes les six heures `scripts/actualiser-arpege-nas.sh`. Render production transmet uniquement l’événement `arpege-wms-refresh` à GitHub, avec le jeton de publication déjà utilisé pour AROME PI (permission Contents écriture). Le workflow `publish-arpege-wms.yml` s’exécute sur `main`, limite les demandes à 50 par jour (Europe/Paris), puis publie les 18 PNG validés et le manifeste dans `arpege-wms-data`. Aucun calcul ni transfert PNG sur Render, aucun workflow planifié. Le navigateur lit la branche de données publique, sans jeton, et réutilise les images pendant les changements de zoom. Le bouton ARPEGE relit le manifeste. Les deux sites peuvent lire les données de production, mais seul Render production peut déclencher leur récupération.
