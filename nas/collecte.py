@@ -285,8 +285,8 @@ def verifier_archive(path):
 
 def archive(dest, temp, noter, periodique):
     url = GITHUB + "arome-paquets-data/" + ARCHIVE
-    # L'essai relit toujours les 51 échéances. En exploitation éviter de rapatrier le
-    # même gzip toutes les 30 min. N'utiliser l'ETag que pour le fichier correspondant.
+    # L'essai relit toujours les 51 échéances. Lors des contrôles périodiques,
+    # utiliser l'ETag du fichier correspondant pour éviter de rapatrier le même gzip.
     etat = RACINE / ".nas-arome.json"
     entetes = {}
     if periodique and dest.is_file() and etat.is_file():
@@ -405,9 +405,9 @@ def executer(nom, data, tmp, periodique, noter, direct=False):
         "marees": [(f"marees-{p}.json", 720, "api-maree.fr" if secrets.get("API_MAREE_KEY") else "Render",
                     lambda p=p: marees(p, secrets, noter)) for p in PORTS],
         "radar": [("radar.json", 10, "Render · métadonnées", lambda: radar(noter))],
-        "arome-pi": [("arome-pi.json", 10, "Render · 24 échéances",
+        "arome-pi": [("arome-pi.json", 60, "Render · 24 échéances",
                       lambda: prevision_immediate(RENDER + "arome/pi/cache"))],
-        "arome": [(ARCHIVE, 30, "GitHub", None)]
+        "arome": [(ARCHIVE, 6 * 60, "GitHub", None)]
     }
     ok = True
     for fichier, minutes, source, charger in lots[nom]:
@@ -420,7 +420,16 @@ def executer(nom, data, tmp, periodique, noter, direct=False):
                 etat = RACINE / ".nas-arome.json"
                 if fichier == ARCHIVE and etat.is_file():
                     dernier = max(dernier, etat.stat().st_mtime)
-                if 0 <= time.time() - dernier < minutes * 60 - 10:
+                maintenant = time.time()
+                if nom in ("arome", "arome-pi"):
+                    # DSM planifie à la minute. Les secondes de décodage de l'archive
+                    # ne doivent pas faire manquer le passage de 13 h après celui de 7 h.
+                    prochain = (dernier // 60 + minutes) * 60
+                    if dernier <= maintenant < prochain:
+                        noter("  {} · déjà à jour · prochain contrôle à partir du {}".format(
+                            fichier, time.strftime("%d/%m à %H:%M", time.localtime(prochain))))
+                        continue
+                elif 0 <= maintenant - dernier < minutes * 60 - 10:
                     noter("  " + fichier + " · déjà à jour")
                     continue
             if fichier == ARCHIVE:

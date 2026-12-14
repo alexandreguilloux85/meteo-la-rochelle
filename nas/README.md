@@ -95,7 +95,19 @@ Après validation du site, remplacer la commande par celle-ci et programmer une 
 /bin/sh "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh" actualiser "/volume1/web/meteo"
 ```
 
-Les délais minimaux visés sont de 6 min pour les stations, 10 min pour le radar et AROME PI, 30 min pour AROME, 12 h pour les marées. Les requêtes d’archive utilisent l’ETag quand il est disponible. L’installation et l’actualisation acceptent un autre chemin absolu en dernier argument, par exemple `/volume2/web/meteo`. Aucun workflow GitHub planifié n’est ajouté.
+La tâche `actualiser` vérifie quels fichiers sont à renouveler à chaque passage.
+
+| Fichiers récupérés par le NAS | Fréquence visée |
+|---|---|
+| Observations des trois stations | 6 min |
+| Date et paramètres des tuiles radar | 10 min |
+| AROME PI, prévisions immédiates | 1 h |
+| AROME, archive de 51 échéances | 6 h |
+| Marées des trois ports | 12 h |
+
+Pour AROME et AROME PI, le délai part de la minute du dernier contrôle réussi. Par exemple, après une collecte à 7 h, les prochains contrôles sont prévus à 8 h pour AROME PI et à 13 h pour AROME. Le rapport indique la prochaine échéance pendant l’attente. Si DSM est arrêté ou hors de la plage de planification, le premier passage suivant reprend les contrôles dus. Un fichier manquant est demandé dès le prochain passage. GitHub peut confirmer que l’archive AROME est inchangée grâce à son ETag, ce qui évite de la retransférer.
+
+Ces intervalles concernent les téléchargements de la tâche DSM. Ils laissent inchangées la production des prévisions sur Render et la relecture des fichiers du NAS par le navigateur. Les commandes `test` et `installer` continuent à vérifier toutes les données immédiatement. L’installation et l’actualisation acceptent un autre chemin absolu en dernier argument, par exemple `/volume2/web/meteo`. Aucun workflow GitHub planifié n’est ajouté.
 
 ## 6. Essai GRIB2 facultatif
 

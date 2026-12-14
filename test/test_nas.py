@@ -283,6 +283,67 @@ class TestNAS(unittest.TestCase):
             self.assertEqual(appel.call_args.args[1], {"If-None-Match": '"version-1"'})
         self.assertEqual(ancien, dest.stat().st_mtime_ns)
 
+    def test_intervalles_des_previsions_en_mode_actualiser(self):
+        debut = (int(time.time()) // 60 + 1) * 60
+        for nom, fichier, minutes in (("arome-pi", "arome-pi.json", 60),
+                                      ("arome", collecte.ARCHIVE, 360)):
+            with self.subTest(nom=nom):
+                def reponse():
+                    return archive_test(24, 900, True) if nom == "arome-pi" else archive_test()
+                # La première actualisation d'un fichier manquant est immédiate.
+                with patch.object(collecte, "ouvrir", return_value=reponse()) as ouvrir:
+                    self.assertTrue(self.lancer(nom, True))
+                    ouvrir.assert_called_once()
+                dest = self.data / fichier
+                os.utime(dest, (debut + 23, debut + 23))
+                echeance = debut + minutes * 60
+                with patch.object(collecte, "ouvrir") as ouvrir:
+                    for instant in (debut + 10 * 60, debut + 30 * 60, echeance - 1):
+                        with patch.object(time, "time", return_value=instant):
+                            self.assertTrue(self.lancer(nom, True))
+                    ouvrir.assert_not_called()
+                self.assertIn(time.strftime("%d/%m à %H:%M", time.localtime(echeance)), self.journal[-1])
+                with patch.object(time, "time", return_value=echeance), \
+                        patch.object(collecte, "ouvrir", return_value=reponse()) as ouvrir:
+                    self.assertTrue(self.lancer(nom, True))
+                    ouvrir.assert_called_once()
+
+    def test_controle_etag_inchange_repart_pour_six_heures(self):
+        with patch.object(collecte, "ouvrir", return_value=archive_test()):
+            self.assertTrue(self.lancer("arome", True))
+        dest = self.data / collecte.ARCHIVE
+        ancien = dest.stat().st_mtime_ns
+        # La confirmation GitHub est plus récente que l'archive publiée.
+        controle = (int(time.time()) // 60 + 360) * 60
+        os.utime(self.racine / ".nas-arome.json", (controle, controle))
+        with patch.object(collecte, "ouvrir", side_effect=HTTPError("test", 304, "", {}, None)) as ouvrir:
+            with patch.object(time, "time", return_value=controle + 359 * 60):
+                self.assertTrue(self.lancer("arome", True))
+                ouvrir.assert_not_called()
+            with patch.object(time, "time", return_value=controle + 360 * 60):
+                self.assertTrue(self.lancer("arome", True))
+                ouvrir.assert_called_once()
+                self.assertEqual(ouvrir.call_args.args[1], {"If-None-Match": '"version-1"'})
+        self.assertEqual(ancien, dest.stat().st_mtime_ns)
+
+    def test_intervalles_stations_radar_marees_inchanges(self):
+        maintenant = int(time.time())
+        releves = [{"validity_time": "2026-12-14T07:00:00Z"}]
+        for nom, fonction, valeur, minutes, nombre in (
+                ("stations", "observations", releves, 6, 3),
+                ("radar", "radar", {"date": "2026-12-14T07:00:00Z"}, 10, 1),
+                ("marees", "marees", {"hauteurs": [], "extrema": []}, 720, 3)):
+            with self.subTest(nom=nom), patch.object(collecte, fonction, return_value=valeur) as lecture:
+                self.assertTrue(self.lancer(nom, True))
+                self.assertEqual(lecture.call_count, nombre)
+                lecture.reset_mock()
+                with patch.object(time, "time", return_value=maintenant + (minutes - 1) * 60):
+                    self.assertTrue(self.lancer(nom, True))
+                    lecture.assert_not_called()
+                with patch.object(time, "time", return_value=maintenant + minutes * 60):
+                    self.assertTrue(self.lancer(nom, True))
+                    self.assertEqual(lecture.call_count, nombre)
+
     def test_previsions_immediates(self):
         with patch.object(collecte, "ouvrir", return_value=archive_test(24, 900, True)):
             self.assertTrue(self.lancer("arome-pi"))
