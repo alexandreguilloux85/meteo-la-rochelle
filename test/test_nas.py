@@ -2,6 +2,7 @@
 import gzip
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -86,6 +87,112 @@ class TestNAS(unittest.TestCase):
         with self.assertRaises(ValueError):
             ecrire(lien, b"autre")
         self.assertEqual(secret.read_text(), "test")
+
+    def test_creation_privee_et_conservation_des_cles(self):
+        prive = self.racine / "cles-meteo.txt"
+        (self.racine / "nas").mkdir()
+        (self.racine / "nas" / "cles.env.exemple").write_text("METEO_API_KEY=\n")
+        with patch.object(pilote, "RACINE", self.racine), patch.object(pilote, "noter", self.journal.append):
+            pilote.preparer_cles()
+            self.assertEqual(prive.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(collecte.cles(), {"METEO_API_KEY": ""})
+            prive.write_text("METEO_API_KEY=essai-confidentiel=\n")
+            pilote.preparer_cles()
+            self.assertEqual(collecte.cles()["METEO_API_KEY"], "essai-confidentiel=")
+            self.assertNotIn("essai-confidentiel", "".join(self.journal))
+            prive.rename(self.racine / ".env")
+            pilote.preparer_cles()
+            self.assertFalse(prive.exists())
+            self.assertEqual(collecte.cles()["METEO_API_KEY"], "essai-confidentiel=")
+            prive.write_text("METEO_API_KEY=autre\n")
+            with self.assertRaises(collecte.Invalide):
+                collecte.cles()
+            with self.assertRaises(SystemExit):
+                pilote.preparer_cles()
+            prive.unlink()
+            prive.symlink_to(self.racine / ".env")
+            with self.assertRaises(collecte.Invalide):
+                collecte.cles()
+            with self.assertRaises(SystemExit):
+                pilote.preparer_cles()
+
+    def test_direct_sans_cle_ne_passe_pas_par_render(self):
+        with patch.object(collecte, "ouvrir") as requete:
+            for etape in ("stations", "marees"):
+                self.assertFalse(collecte.executer(etape, self.data, self.racine, False,
+                                                   self.journal.append, direct=True))
+            requete.assert_not_called()
+        self.assertIn("METEO_API_KEY absente", "".join(self.journal))
+        self.assertIn("API_MAREE_KEY absente", "".join(self.journal))
+        self.assertFalse(list(self.data.iterdir()))
+
+    def test_direct_refus_de_cle_ne_repete_pas_la_requete(self):
+        (self.racine / "cles-meteo.txt").write_text("METEO_API_KEY=secret-fictif\n")
+        for statut in (401, 403, 429):
+            with patch.object(collecte, "ouvrir", side_effect=HTTPError(
+                    "secret-fictif", statut, "secret-fictif", {}, None)) as requete:
+                self.assertFalse(collecte.executer("stations", self.data, self.racine, False,
+                                                   self.journal.append, direct=True))
+                requete.assert_called_once()
+            self.assertIn("HTTP " + str(statut), "".join(self.journal))
+        self.assertNotIn("secret-fictif", "".join(self.journal))
+        self.assertFalse(list(self.data.iterdir()))
+
+    def test_commande_direct_donnees_uniquement_temporaires(self):
+        (self.racine / "cles-meteo.txt").write_text("METEO_API_KEY=essai-A\nAPI_MAREE_KEY=essai-B\n")
+        prive = self.racine / "essai-nas" / "data"
+        prive.mkdir(parents=True)
+        copie = prive / "observations-17300009.json"
+        copie.write_text("à conserver")
+        def reponse(url, entetes):
+            self.assertFalse(url.startswith(collecte.RENDER))
+            if url.startswith(collecte.OBS):
+                self.assertEqual(entetes, {"apikey": "essai-A"})
+                return [{"ff": 5, "validity_time": "2026-10-12T10:12:00Z"}]
+            self.assertEqual(entetes, {"Authorization": "Bearer essai-B"})
+            if url.startswith("https://api-maree.fr/water-levels?"):
+                return {"data": [{"height": 2.4, "time": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                  time.gmtime(time.time() + dt))} for dt in (-300, 300)]}
+            self.assertTrue(url.startswith("https://api-maree.fr/tide-extrema?"))
+            return {"data": [{"date": "2026-12-14", "extrema": [
+                {"type": "PM", "time": "11:30", "height": 5.2, "coef": 68}]}]}
+        with patch.object(pilote, "RACINE", self.racine), patch.object(collecte, "lire_json", side_effect=reponse), \
+                patch.object(pilote, "memoire", return_value=(500000, 256000, 0, True)):
+            self.assertEqual(self.executer_pilote(["direct"]), 0)
+        rapport = (self.racine / "rapport-direct.txt").read_text()
+        self.assertEqual(rapport.count("· Météo-France ·"), 3)
+        self.assertEqual(rapport.count("· api-maree.fr ·"), 3)
+        self.assertNotIn("essai-A", rapport)
+        self.assertNotIn("essai-B", rapport)
+        self.assertEqual(copie.read_text(), "à conserver")
+        self.assertEqual(list(prive.iterdir()), [copie])
+        self.assertFalse(list(self.data.iterdir()))
+        self.assertFalse(list(self.racine.glob(".mesure-*")))
+
+    def executer_pilote(self, args):
+        masque = os.umask(0o077)
+        try:
+            with patch("sys.stdout", new=io.StringIO()):
+                return pilote.main(args)
+        finally:
+            os.umask(masque)
+
+    def test_diagnostic_ecriture_avant_collecte(self):
+        site = self.racine / "web" / "meteo"
+        site.mkdir(parents=True)
+        projet = self.racine / "prive"
+        projet.mkdir()
+        (projet / "public").symlink_to(pilote.RACINE / "public")
+        (projet / ".env").write_text("METEO_API_KEY=invisible-test\n")
+        with patch.object(pilote, "RACINE", projet), patch.object(pilote, "mesurer") as mesurer, \
+                patch.object(tempfile, "NamedTemporaryFile", side_effect=PermissionError()):
+            self.assertEqual(self.executer_pilote(["installer", str(site)]), 1)
+            mesurer.assert_not_called()
+        rapport = (projet / "rapport-installation.txt").read_text()
+        self.assertIn("Écriture refusée", rapport)
+        self.assertIn(str(site), rapport)
+        self.assertNotIn("invisible-test", rapport)
+        self.assertFalse(list(site.iterdir()))
 
     def test_stations_directes_cache_isole_et_secret(self):
         (self.racine / ".env").write_text("METEO_API_KEY=secret-fictif\n")

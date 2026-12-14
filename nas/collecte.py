@@ -37,18 +37,27 @@ HTTP = build_opener(SansRedirection())
 
 
 def cles():
-    path = RACINE / ".env"
-    if path.is_symlink():
-        raise Invalide("lien vers .env refusé")
+    # L'ancien fichier .env reste utilisable, sans mélange entre deux jeux de clés.
+    candidats = (RACINE / "cles-meteo.txt", RACINE / ".env")
+    if any(p.is_symlink() for p in candidats):
+        raise Invalide("lien vers un fichier de clés refusé")
+    fichiers = [p for p in candidats if p.exists()]
+    if not fichiers:
+        return {}
+    if len(fichiers) > 1:
+        raise Invalide("deux fichiers de clés présents, conserver uniquement cles-meteo.txt ou .env")
+    path = fichiers[0]
+    if not path.is_file() or path.stat().st_size > 65536:
+        raise Invalide("fichier de clés incorrect")
     resultat = {}
-    if path.is_file():
-        for ligne in path.read_text(encoding="utf-8-sig").splitlines():
-            if not ligne.strip() or ligne.lstrip().startswith("#"):
-                continue
-            nom, sep, valeur = ligne.partition("=")
-            if not sep or not nom.strip():
-                raise Invalide("ligne incorrecte dans .env")
-            resultat[nom.strip()] = valeur.strip().strip("'\"")
+    for i, ligne in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        if not ligne.strip() or ligne.lstrip().startswith("#"):
+            continue
+        nom, sep, valeur = ligne.partition("=")
+        nom = nom.strip()
+        if not sep or not nom or nom in resultat:
+            raise Invalide("ligne incorrecte ou en double dans le fichier de clés (ligne {})".format(i))
+        resultat[nom] = valeur.strip().strip("'\"")
     return resultat
 
 
@@ -275,7 +284,7 @@ def essai_grib(temp, secrets, noter):
     if not all(importlib.util.find_spec(m) for m in ("numpy", "eccodes")):
         raise Invalide("NumPy et ecCodes nécessaires pour cet essai facultatif")
     if not secrets.get("METEO_AROME_PAQUETS_API_KEY"):
-        raise Invalide("clé METEO_AROME_PAQUETS_API_KEY absente du fichier .env privé")
+        raise Invalide("clé METEO_AROME_PAQUETS_API_KEY absente du fichier privé")
     if shutil.disk_usage(temp).free < 256 * MIO:
         raise Invalide("moins de 256 Mio disponibles sur le disque")
     os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
@@ -308,9 +317,13 @@ def date_paquet(nom, donnees):
     return instant(donnees["modele" if nom == "arome-pi" else "date"])
 
 
-def executer(nom, data, tmp, periodique, noter):
+def executer(nom, data, tmp, periodique, noter, direct=False):
     try:
         secrets = cles() if nom in ("stations", "marees", "grib") else {}
+        if direct:
+            requise = {"stations": "METEO_API_KEY", "marees": "API_MAREE_KEY"}[nom]
+            if not secrets.get(requise):
+                raise Invalide(requise + " absente · aucune requête envoyée pour cette étape")
         if nom == "grib":
             essai_grib(tmp, secrets, noter)
             return True
@@ -364,4 +377,8 @@ def executer(nom, data, tmp, periodique, noter):
         except Exception as exc:
             ok = False
             noter("  {} · {} · échec ({})".format(fichier, source, detail(exc)))
+            if source in ("Météo-France", "api-maree.fr") and isinstance(exc, HTTPError) and exc.code in (401, 403, 429):
+                noter("  " + ("Quota ou fréquence de requêtes à vérifier." if exc.code == 429 else
+                              "Accès refusé par le service. Vérifier la clé et les droits associés."))
+                break
     return ok

@@ -5,13 +5,13 @@ Le premier essai mesure la RAM utilisée pour préparer les fichiers du site. Il
 ## 1. Lancer l’essai privé
 
 1. [Télécharger la branche nas au format ZIP](https://github.com/alexandreguilloux85/meteo-la-rochelle/archive/refs/heads/nas.zip).
-2. Dans DSM, utiliser un dossier partagé privé nommé `meteo-prive`, sur le volume 1 dans cet exemple. Autoriser le compte de la tâche à y lire et écrire. Garder ce dossier hors de toutes les racines Web Station. Ne jamais déposer le ZIP ou le projet complet dans `web`.
+2. Dans File Station, créer `meteo-prive` dans le dossier personnel du compte de la tâche. Autoriser ce compte à y lire et écrire. Garder ce dossier hors de toutes les racines Web Station. Ne jamais déposer le ZIP ou le projet complet dans `web`.
 3. Dans File Station, déposer le ZIP dans `meteo-prive` et choisir **Extraire ici**. Vérifier la présence de `meteo-la-rochelle-nas/nas/lancer.sh`. Le dossier `meteo-la-rochelle-nas` doit aussi contenir `public`.
 4. Dans **Panneau de configuration → Planificateur de tâches → Créer → Tâche planifiée → Script défini par l’utilisateur**, nommer la tâche **Météo – essai RAM**. Choisir le compte dédié, sans droits administrateur. Désactiver la répétition automatique pour cet essai.
-5. Dans **Paramètres de la tâche**, coller cette ligne. Si le volume ou le dossier est différent, adapter le chemin d’après File Station.
+5. Dans File Station, ouvrir **Propriétés** sur le dossier `nas` et relever son chemin complet. Dans **Paramètres de la tâche**, remplacer `MON_COMPTE` par le nom du compte, avec les mêmes majuscules. Adapter le volume si nécessaire. Pour chaque commande de ce guide, le chemin du script doit finir par `/meteo-la-rochelle-nas/nas/lancer.sh`.
 
 ```sh
-/bin/sh /volume1/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh test
+/bin/sh "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh" test
 ```
 
 6. Enregistrer, sélectionner la tâche et cliquer sur **Exécuter**. Attendre la fin dans le planificateur. Un réveil de Render peut allonger le premier essai.
@@ -45,43 +45,63 @@ Les calculs au clic sont réalisés par le navigateur. Les cartes ARPEGE continu
 
 Ce premier test exclut la charge des visiteurs, le décodage du radar brut et la fabrication complète des prévisions à partir des GRIB2. L’absence de NumPy, ecCodes ou h5py est normale pour un essai sans dépendances. Une étape en échec laisse en place sa dernière copie valide si elle existe. Un code de sortie non nul invite à consulter le rapport, y compris si certaines étapes ont réussi.
 
-## 3. Clés privées facultatives
+## 3. Installer dans Web Station
 
-Pour tester directement les observations ou les marées, copier `nas/cles.env.exemple` à côté du dossier `public` sous le nom `.env`. Le garder dans le projet privé et limiter la lecture au compte de la tâche. Saisir les valeurs brutes, chacune sur une ligne. Ne pas placer les clés dans une commande DSM, une page HTML ou du JavaScript, ni les envoyer dans le chat.
+Avec une première copie de la branche `nas` déjà installée pour le test RAM, télécharger le [ZIP mis à jour](https://github.com/alexandreguilloux85/meteo-la-rochelle/archive/refs/heads/nas.zip) et recopier le contenu du sous-dossier `nas` dans le sous-dossier `nas` existant. Ne pas imbriquer les dossiers. Pour cette mise à jour, les fichiers de `public` sont inchangés. Conserver les rapports et la configuration privée.
 
-- `METEO_API_KEY` active les observations Météo-France toutes les 6 minutes lors du fonctionnement périodique.
-- `API_MAREE_KEY` active l’accès direct aux marées. `API_MAREE_EXTREMA_KEY` est facultative.
-- `METEO_AROME_PAQUETS_API_KEY` sert uniquement à l’essai GRIB2 distinct.
+1. Dans File Station, créer le dossier vide `web/meteo`. Vérifier son emplacement dans **Propriétés**. L’exemple utilise `/volume1/web/meteo`. Donner à la tâche DSM le droit de lire et d’écrire dans ce dossier. Accorder au groupe `http` la lecture du site et de ses sous-dossiers. Le projet privé reste hors des dossiers du serveur web.
+2. Dans la tâche qui a réussi le test RAM, remplacer la commande et exécuter manuellement une seule fois.
 
-Quand une clé est absente, les observations ou les marées passent par Render. Quand une clé renseignée est refusée, le rapport signale l’erreur. Le programme ne bascule pas silencieusement sur Render.
+```sh
+/bin/sh "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh" installer "/volume1/web/meteo"
+```
 
-## 4. Essai GRIB2 facultatif
+3. Ouvrir `rapport-installation.txt` à côté de `rapport-ram.txt` dans le projet privé. Vérifier la destination, les 12 fichiers de l’interface et la réussite des cinq étapes. La première installation fonctionne avec les clés laissées vides. À la fin du rapport, les commandes `direct` et `actualiser` contiennent les chemins de cette installation, prêts à copier. Le rapport indique aussi les caractéristiques de Python, la version de la bibliothèque système et l’espace libre pour étudier le décodage local du radar et des GRIB2.
+4. Dans **Web Station → Service Web → Créer → Site Web statique**, choisir un nouveau service `meteo` dont la racine est `web/meteo`. Utiliser Nginx. Conserver les réglages des autres sites.
+5. Dans **Portail Web → Créer → Portail de services Web**, choisir ce nouveau service, puis **Basé sur le port**. Pour un essai sur le réseau local, utiliser un port HTTP libre, par exemple `8081`. Ne pas ajouter de redirection sur la box. Sur le Wi-Fi du NAS, ouvrir `http://IP_DU_NAS:8081/` avec l’adresse locale réelle. Le portail dédié sert directement la racine du site météo.
+6. Changer de station et de port, puis cliquer sur deux points de la carte. Vérifier le radar et les prévisions. Garder Render et les tâches existantes en service. Les tuiles radar et la préparation des cycles AROME en dépendent encore.
+
+Si la tâche échoue, vérifier le compte et les droits indiqués dans le rapport. Si le dossier de destination contient déjà un autre site, choisir un dossier `meteo` vide et séparé. Le script refuse un site qu’il ne reconnaît pas. Si le navigateur reçoit une erreur 403 après une installation réussie, contrôler la racine du service et les droits de lecture du groupe `http`.
+
+## 4. Tester les clés privées
+
+`installer` et `direct` préparent `cles-meteo.txt` dans le dossier **privé** `meteo-la-rochelle-nas`, au même niveau que les rapports. Un fichier existant est conservé. Si la configuration historique `.env` existe, elle reste utilisée. Conserver un seul de ces deux fichiers. Restreindre sa lecture au compte de la tâche dans File Station et ne jamais le partager, le publier dans GitHub ou le copier dans `web`.
+
+Remplir les champs avec les valeurs brutes après le signe égal. Ne jamais saisir de clé dans une commande DSM, du JavaScript ou du HTML.
+
+- `METEO_API_KEY` correspond aux observations DPPaquetObs de Météo-France.
+- `API_MAREE_KEY` correspond au service api-maree.fr. Laisser `API_MAREE_EXTREMA_KEY` vide si la même clé donne accès aux horaires et aux hauteurs.
+- `METEO_AROME_PAQUETS_API_KEY` sert uniquement à l’essai GRIB2 distinct. Laisser ce champ vide pour le moment.
+
+Lancer ce test avant de programmer l’actualisation.
+
+```sh
+/bin/sh "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh" direct
+```
+
+La commande vérifie les trois stations et les trois ports en direct. Chaque étape a besoin de sa clé. Si elle manque, le rapport le signale et les autres étapes continuent. Aucun appel à Render, aucune modification du site. Les données de cet essai sont supprimées à la fin. Dans `rapport-direct.txt`, vérifier les trois lignes Météo-France, les trois lignes api-maree.fr et les deux bilans de mémoire. En cas d’erreur HTTP 401 ou 403, contrôler l’abonnement et la clé. Pour une erreur 429, attendre avant de relancer.
+
+Les commandes `installer`, `actualiser` et `test` lisent la configuration à chaque exécution. Pour les stations et les marées, un champ vide conserve le recours à Render. Si une clé renseignée est refusée, les dernières données valides restent en place sans basculement automatique vers Render. Si une tâche périodique existe déjà, la mettre en pause pendant la modification des clés.
+
+## 5. Maintenir les données à jour
+
+Après validation du site, remplacer la commande par celle-ci et programmer une tâche DSM toutes les deux minutes. Le résultat de chaque exécution se consulte dans le planificateur. Cette commande laisse en place les fichiers de l’interface.
+
+```sh
+/bin/sh "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh" actualiser "/volume1/web/meteo"
+```
+
+Les délais minimaux visés sont de 6 min pour les stations, 10 min pour le radar et AROME PI, 30 min pour AROME, 12 h pour les marées. Les requêtes d’archive utilisent l’ETag quand il est disponible. L’installation et l’actualisation acceptent un autre chemin absolu en dernier argument, par exemple `/volume2/web/meteo`. Aucun workflow GitHub planifié n’est ajouté.
+
+## 6. Essai GRIB2 facultatif
 
 À envisager après lecture du premier rapport. Cet essai exige NumPy et ecCodes opérationnels pour le Python du NAS, une clé Paquets AROME valide, 256 Mio libres sur le volume et au moins 224 Mio de mémoire disponible mesurée. Il n’installe aucun logiciel. Conserver le répertoire `.github/scripts` et les tables sous `vendor`.
 
 ```sh
-/bin/sh /volume1/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh grib
+/bin/sh "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh" grib
 ```
 
 Cette commande appelle le décodeur du projet sur **un seul paquet SP1 H+1 à H+6** dans un répertoire temporaire privé. Elle ne modifie pas les prévisions publiées. Le résultat est `rapport-grib.txt`. L’espace virtuel est limité à la mémoire disponible moins 64 Mio, avec un maximum de 320 Mio. Une bibliothèque peut atteindre ce plafond virtuel avant de consommer autant de RAM physique. Un succès sur un paquet ne valide pas encore un cycle complet.
-
-## 5. Installer le site après l’essai
-
-Cette partie est facultative. Pour publier, créer un dossier vide `web/meteo`. Donner à la tâche le droit d’y écrire et au groupe `http` la lecture du site. Le compte du serveur web n’a pas à lire le projet privé. Ne jamais utiliser le dossier des voyages.
-
-```sh
-/bin/sh /volume1/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh installer
-```
-
-Le script installe les fichiers de l’interface et effectue une collecte. Consulter `rapport-installation.txt`. Il refuse un dossier non vide qu’il ne reconnaît pas. Seule la copie installée reçoit le marqueur HTML `data-nas`. Dans Web Station, déclarer un **site statique** dont la racine est `web/meteo`. Tester en local avant de créer un portail HTTPS distinct. Garder Render et les tâches existantes en service.
-
-Pour maintenir les données à jour, la commande suivante peut ensuite être exécutée par une tâche DSM toutes les deux minutes. Elle ne recopie pas l’interface.
-
-```sh
-/bin/sh /volume1/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh actualiser
-```
-
-Les délais minimaux visés sont de 6 min pour les stations, 10 min pour le radar et AROME PI, 30 min pour AROME, 12 h pour les marées. Les requêtes d’archive utilisent l’ETag quand il est disponible. L’installation et l’actualisation acceptent un autre chemin absolu en dernier argument, par exemple `/volume2/web/meteo`. Aucun workflow GitHub planifié n’est ajouté.
 
 ## Vérifier le code hors réseau
 
@@ -92,4 +112,4 @@ python3 -B -m unittest discover -s test -p 'test_nas.py'
 node --test test/*.test.js
 ```
 
-Références utiles · [Planificateur DSM](https://kb.synology.com/fr-fr/DSM/help/DSM/AdminCenter/system_taskscheduler?version=7) · [Droits de lecture Web Station](https://kb.synology.com/fr-fr/DSM/tutorial/What_should_I_set_permissions_to_folders_for_websites) · [Mémoire disponible sous Linux](https://docs.kernel.org/filesystems/proc.html) · [Mesure du pic RSS](https://man7.org/linux/man-pages/man2/getrusage.2.html)
+Références utiles · [Planificateur DSM](https://kb.synology.com/fr-fr/DSM/help/DSM/AdminCenter/system_taskscheduler?version=7) · [Service statique et portail par port](https://kb.synology.com/fr-fr/insights/Create_a_static_website) · [Droits de lecture Web Station](https://kb.synology.com/fr-fr/DSM/tutorial/What_should_I_set_permissions_to_folders_for_websites) · [Mémoire disponible sous Linux](https://docs.kernel.org/filesystems/proc.html) · [Mesure du pic RSS](https://man7.org/linux/man-pages/man2/getrusage.2.html)
