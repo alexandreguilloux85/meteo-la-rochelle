@@ -79,7 +79,11 @@ Lancer ce test avant de programmer l’actualisation.
 /bin/sh "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh" direct
 ```
 
-La commande vérifie les trois stations et les trois ports en direct. Chaque étape a besoin de sa clé. Si elle manque, le rapport le signale et les autres étapes continuent. Aucun appel à Render, aucune modification du site. Les données de cet essai sont supprimées à la fin. Dans `rapport-direct.txt`, vérifier les trois lignes Météo-France, les trois lignes api-maree.fr et les deux bilans de mémoire. En cas d’erreur HTTP 401 ou 403, contrôler l’abonnement et la clé. Pour une erreur 429, attendre avant de relancer.
+La commande vérifie les trois stations et les trois ports en direct. Chaque étape a besoin de sa clé. Si elle manque, le rapport le signale et les autres étapes continuent. Aucun appel à Render, aucune modification du site. Les données de cet essai sont supprimées à la fin. Dans `rapport-direct.txt`, vérifier les trois lignes Météo-France, les trois lignes api-maree.fr et les deux bilans de mémoire.
+
+Sur DSM avec Python 3.8, le script utilise la date locale du NAS pour sélectionner les jours de marée. Vérifier que le fuseau horaire de DSM correspond à Paris. Les deux requêtes demandent les horaires en `Europe/Paris`. La mention `time.tzset absent` est informative. Pour mettre à jour une installation qui possède déjà la commande `direct`, remplacer uniquement `nas/collecte.py` dans le projet privé puis relancer `direct`. Conserver les clés existantes.
+
+Pour les stations, les marées et les métadonnées radar, une connexion refusée ou interrompue et certaines erreurs du serveur déclenchent au maximum deux nouvelles tentatives, après 2 puis 5 secondes. Seule la requête concernée est relancée. Le rapport identifie la station ou le service de marée. En cas d’erreur HTTP 401 ou 403, contrôler l’abonnement et la clé. Pour une erreur 429, attendre avant de relancer.
 
 Les commandes `installer`, `actualiser` et `test` lisent la configuration à chaque exécution. Pour les stations et les marées, un champ vide conserve le recours à Render. Si une clé renseignée est refusée, les dernières données valides restent en place sans basculement automatique vers Render. Si une tâche périodique existe déjà, la mettre en pause pendant la modification des clés.
 

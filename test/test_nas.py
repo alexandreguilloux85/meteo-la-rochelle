@@ -4,12 +4,15 @@ import io
 import json
 import os
 from pathlib import Path
+import ssl
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
-from urllib.error import HTTPError
+from unittest.mock import call, patch
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "nas"))
 import collecte
@@ -138,6 +141,40 @@ class TestNAS(unittest.TestCase):
         self.assertNotIn("secret-fictif", "".join(self.journal))
         self.assertFalse(list(self.data.iterdir()))
 
+    def test_connexion_refusee_puis_reprise_de_la_rochelle_seule(self):
+        (self.racine / "cles-meteo.txt").write_text("METEO_API_KEY=secret-fictif\n")
+        donnees = [{"ff": 5, "validity_time": "2026-10-12T10:12:00Z"}]
+        panne = URLError(ConnectionRefusedError("secret-fictif"))
+        with patch.object(collecte, "lire_json", side_effect=[panne, donnees, donnees, donnees]) as appels, \
+                patch.object(time, "sleep") as pause:
+            self.assertTrue(collecte.executer("stations", self.data, self.racine, False,
+                                              self.journal.append, direct=True))
+        stations = [parse_qs(urlsplit(a.args[0]).query)["id_station"][0] for a in appels.call_args_list]
+        self.assertEqual(stations, ["17300009", "17300009", "85060002", "85163001"])
+        self.assertTrue(all(a.args[0].startswith(collecte.OBS) for a in appels.call_args_list))
+        pause.assert_called_once_with(2)
+        self.assertIn("connexion refusée", "".join(self.journal))
+        self.assertNotIn("secret-fictif", "".join(self.journal))
+
+    def test_radar_echec_persistant_borne_et_cache_conserve(self):
+        dest = self.data / "radar.json"
+        dest.write_text('{"date":"2026-10-12T10:10:00Z"}')
+        avant = dest.read_bytes()
+        erreurs = [HTTPError("test", 502, "", {}, None) for _ in range(3)]
+        with patch.object(collecte, "ouvrir", side_effect=erreurs) as appels, patch.object(time, "sleep") as pause:
+            self.assertFalse(self.lancer("radar"))
+        self.assertEqual(appels.call_count, 3)
+        self.assertEqual(pause.call_args_list, [call(2), call(5)])
+        self.assertEqual(dest.read_bytes(), avant)
+
+    def test_aucun_reessai_sur_certificat_ou_retry_after(self):
+        for erreur in (URLError(ssl.SSLCertVerificationError("test")),
+                       HTTPError("test", 503, "", {"Retry-After": "120"}, None)):
+            with patch.object(collecte, "ouvrir", side_effect=erreur) as appels, patch.object(time, "sleep") as pause:
+                self.assertFalse(self.lancer("radar"))
+                appels.assert_called_once()
+                pause.assert_not_called()
+
     def test_commande_direct_donnees_uniquement_temporaires(self):
         (self.racine / "cles-meteo.txt").write_text("METEO_API_KEY=essai-A\nAPI_MAREE_KEY=essai-B\n")
         prive = self.racine / "essai-nas" / "data"
@@ -156,12 +193,16 @@ class TestNAS(unittest.TestCase):
             self.assertTrue(url.startswith("https://api-maree.fr/tide-extrema?"))
             return {"data": [{"date": "2026-12-14", "extrema": [
                 {"type": "PM", "time": "11:30", "height": 5.2, "coef": 68}]}]}
-        with patch.object(pilote, "RACINE", self.racine), patch.object(collecte, "lire_json", side_effect=reponse), \
+        # Reproduire un Python DSM sans module zoneinfo et sans time.tzset.
+        with patch.dict(sys.modules, {"zoneinfo": None}), \
+                patch.object(collecte, "time", SimpleNamespace(time=time.time)), \
+                patch.object(pilote, "RACINE", self.racine), patch.object(collecte, "lire_json", side_effect=reponse), \
                 patch.object(pilote, "memoire", return_value=(500000, 256000, 0, True)):
             self.assertEqual(self.executer_pilote(["direct"]), 0)
         rapport = (self.racine / "rapport-direct.txt").read_text()
         self.assertEqual(rapport.count("· Météo-France ·"), 3)
         self.assertEqual(rapport.count("· api-maree.fr ·"), 3)
+        self.assertIn("time.tzset absent", rapport)
         self.assertNotIn("essai-A", rapport)
         self.assertNotIn("essai-B", rapport)
         self.assertEqual(copie.read_text(), "à conserver")
@@ -270,6 +311,32 @@ class TestNAS(unittest.TestCase):
             d = collecte.marees("pornic", {"API_MAREE_KEY": "cle-hauteurs", "API_MAREE_EXTREMA_KEY": "cle-extrema"})
         self.assertEqual(d["extrema"][0]["coef"], 68)
         self.assertEqual(len(d["hauteurs"]), 2)
+
+    def test_reessai_horaires_sans_recharger_les_hauteurs(self):
+        now = time.time()
+        hauteurs = {"data": [{"height": 2.4, "time": time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                             time.gmtime(now + dt))} for dt in (-300, 300)]}
+        extrema = {"data": [{"date": "2026-12-14", "extrema": [
+            {"type": "PM", "time": "11:30", "height": 5.2, "coef": 68}]}]}
+        with patch.object(collecte, "lire_json", side_effect=[hauteurs, ConnectionResetError(), extrema]) as appels, \
+                patch.object(time, "sleep") as pause:
+            result = collecte.marees("pornic", {"API_MAREE_KEY": "test"}, self.journal.append)
+        urls = [urlsplit(a.args[0]) for a in appels.call_args_list]
+        self.assertEqual([u.path for u in urls], ["/water-levels", "/tide-extrema", "/tide-extrema"])
+        self.assertTrue(all(parse_qs(u.query)["tz"] == ["Europe/Paris"] for u in urls))
+        self.assertEqual(result["extrema"][0]["coef"], 68)
+        pause.assert_called_once_with(2)
+
+    def test_rapport_marees_localise_les_erreurs_sans_donnees_privees(self):
+        (self.racine / "cles-meteo.txt").write_text("API_MAREE_KEY=secret-fictif\n")
+        with patch.object(collecte, "lire_json", return_value={"data": ["secret-fictif"]}):
+            self.assertFalse(self.lancer("marees"))
+        self.assertIn("format de réponse inattendu pour water-levels", "".join(self.journal))
+        with patch.object(collecte, "lire_json", side_effect=AttributeError("secret-fictif")):
+            self.assertFalse(self.lancer("marees"))
+        self.assertRegex("".join(self.journal), r"AttributeError · collecte.py ligne [0-9]+")
+        self.assertNotIn("secret-fictif", "".join(self.journal))
+        self.assertFalse(list(self.data.iterdir()))
 
     def test_radar_exclut_les_champs_inutiles(self):
         d = {"date": "2026-12-14T05:10:00Z", "tile_size": 256, "zoom_min": 4,

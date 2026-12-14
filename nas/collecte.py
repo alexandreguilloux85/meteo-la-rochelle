@@ -1,10 +1,12 @@
 """Collecte non interactive, sans dépendance externe pour les tâches ordinaires."""
 from datetime import date, datetime, timedelta
 import gzip
+from http.client import IncompleteRead
 import json
 import math
 import os
 from pathlib import Path
+import socket
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -74,7 +76,34 @@ def lire_json(url, entetes=None):
     return json.loads(contenu)
 
 
+def temporaire(exc):
+    if isinstance(exc, HTTPError):
+        return exc.code in (500, 502, 503, 504) and not (exc.headers or {}).get("Retry-After")
+    cause = exc.reason if isinstance(exc, URLError) else exc
+    return (isinstance(cause, (ConnectionError, TimeoutError, socket.timeout, IncompleteRead))
+            or isinstance(cause, socket.gaierror) and cause.errno == socket.EAI_AGAIN)
+
+
+def demander_json(service, url, entetes=None, noter=None):
+    """Rejouer seulement le GET en échec. Aucun nouvel essai sur refus de clé ou quota."""
+    for essai, delai in enumerate((2, 5, 0), 1):
+        try:
+            return lire_json(url, entetes)
+        except (URLError, ConnectionError, TimeoutError, socket.timeout, IncompleteRead) as exc:
+            if isinstance(exc, HTTPError):
+                exc.close()
+            if not delai or not temporaire(exc):
+                if noter:
+                    noter("  {} · arrêt après {} tentative(s)".format(service, essai))
+                raise
+            if noter:
+                noter("  {} · {} · nouvel essai dans {} s".format(service, detail(exc), delai))
+        time.sleep(delai)
+
+
 def instant(valeur):
+    if not isinstance(valeur, str):
+        raise Invalide("horodatage manquant ou invalide")
     t = datetime.fromisoformat(valeur.replace("Z", "+00:00"))
     if t.tzinfo is None:
         raise Invalide("fuseau horaire manquant")
@@ -85,10 +114,12 @@ def nombre(x):
     return type(x) in (float, int) and math.isfinite(x)
 
 
-def observations(station, cle):
+def observations(station, cle, noter=None):
     params = urlencode({"id_station": station, "format": "json"})
-    donnees = (lire_json(OBS + "?" + params, {"apikey": cle}) if cle else
-               lire_json(RENDER + "observations?" + params))
+    url = (OBS if cle else RENDER + "observations") + "?" + params
+    donnees = demander_json(station, url, {"apikey": cle} if cle else None, noter)
+    if not isinstance(donnees, list):
+        raise Invalide("liste de relevés attendue")
     mesures = {}
     for ligne in donnees:
         d = ligne.get("properties") or ligne
@@ -106,26 +137,48 @@ def observations(station, cle):
     return [mesures[t] for t in sorted(mesures)]
 
 
-def marees(port, secrets):
+def jour_marees():
+    # Sur DSM avec Python 3.8, utiliser le calendrier local du NAS réglé sur Paris.
+    # Le paramètre tz des deux appels impose toujours les horaires de Paris.
+    try:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    except ImportError:
+        return date.today()
+    try:
+        return datetime.now(ZoneInfo("Europe/Paris")).date()
+    except ZoneInfoNotFoundError:
+        return date.today()
+
+
+def marees(port, secrets, noter=None):
     cle = secrets.get("API_MAREE_KEY")
     if cle:
-        os.environ["TZ"] = "Europe/Paris"
-        time.tzset()
-        jour = date.today()
+        jour = jour_marees()
         hier = (jour - timedelta(days=1)).isoformat()
 
         def appel(chemin, jeton, params):
             query = urlencode({"site": port, "tz": "Europe/Paris", **params})
-            return lire_json("https://api-maree.fr/" + chemin + "?" + query,
-                             {"Authorization": "Bearer " + jeton})["data"]
+            reponse = demander_json(port + " · " + chemin, "https://api-maree.fr/" + chemin + "?" + query,
+                                    {"Authorization": "Bearer " + jeton}, noter)
+            lignes = reponse.get("data") if isinstance(reponse, dict) else None
+            if not isinstance(lignes, list) or not all(isinstance(p, dict) for p in lignes):
+                raise Invalide("format de réponse inattendu pour " + chemin)
+            return lignes
 
         hauteurs = appel("water-levels", cle, {"from": hier + "T00:00", "step": 10,
                          "to": (jour + timedelta(days=2)).isoformat() + "T00:00"})
         jours = appel("tide-extrema", secrets.get("API_MAREE_EXTREMA_KEY") or cle,
                       {"from": hier, "to": (jour + timedelta(days=1)).isoformat()})
-        extrema = [dict(e, date=j["date"]) for j in jours for e in j["extrema"]]
+        extrema = []
+        for j in jours:
+            if not isinstance(j.get("date"), str) or not isinstance(j.get("extrema"), list):
+                raise Invalide("jour ou horaires manquants dans tide-extrema")
+            for e in j["extrema"]:
+                if not isinstance(e, dict):
+                    raise Invalide("événement invalide dans tide-extrema")
+                extrema.append(dict(e, date=j["date"]))
     else:
-        d = lire_json(RENDER + "marees?port=" + port)
+        d = demander_json(port, RENDER + "marees?port=" + port, noter=noter)
         hauteurs, extrema = d["hauteurs"], d["extrema"]
     par_date = {instant(p["time"]): {"time": p["time"], "height": p["height"]}
                 for p in hauteurs if nombre(p.get("height"))}
@@ -140,11 +193,13 @@ def marees(port, secrets):
         if nombre(e.get("coef")):
             evenement["coef"] = e["coef"]
         evenements.append(evenement)
+    if cle and not evenements:
+        raise Invalide("aucun horaire exploitable dans tide-extrema")
     return {"hauteurs": [par_date[t] for t in sorted(par_date)], "extrema": evenements}
 
 
-def radar():
-    d = lire_json(RENDER + "radar/metadata")
+def radar(noter=None):
+    d = demander_json("radar", RENDER + "radar/metadata", noter=noter)
     if (d["tile_size"], d["zoom_min"], d["zoom_max"]) != (256, 4, 9):
         raise Invalide("format de tuiles incompatible")
     instant(d["date"])
@@ -304,11 +359,20 @@ def detail(exc):
         return str(exc)
     if isinstance(exc, HTTPError):
         return "HTTP " + str(exc.code)
+    if isinstance(getattr(exc, "reason", exc), ConnectionRefusedError):
+        return "connexion refusée"
     if isinstance(exc, URLError):
         return "réseau ou TLS ({})".format(type(exc.reason).__name__)
     if isinstance(exc, MemoryError):
         return "mémoire ou limite d’espace virtuel atteinte"
-    return type(exc).__name__
+    # Localiser les erreurs Python sans imprimer leur contenu, les clés ou les URL.
+    trace = exc.__traceback__
+    lieu = ""
+    while trace:
+        if trace.tb_frame.f_code.co_filename == __file__:
+            lieu = " · collecte.py ligne {}".format(trace.tb_lineno)
+        trace = trace.tb_next
+    return type(exc).__name__ + lieu
 
 
 def date_paquet(nom, donnees):
@@ -324,6 +388,9 @@ def executer(nom, data, tmp, periodique, noter, direct=False):
             requise = {"stations": "METEO_API_KEY", "marees": "API_MAREE_KEY"}[nom]
             if not secrets.get(requise):
                 raise Invalide(requise + " absente · aucune requête envoyée pour cette étape")
+            if nom == "marees":
+                noter("  Heure de Paris demandée à l’API · time.tzset {} (non requis)".format(
+                    "présent" if hasattr(time, "tzset") else "absent"))
         if nom == "grib":
             essai_grib(tmp, secrets, noter)
             return True
@@ -334,10 +401,10 @@ def executer(nom, data, tmp, periodique, noter, direct=False):
     stations = secrets.get("METEO_API_KEY")
     lots = {
         "stations": [(f"observations-{s}.json", 6, "Météo-France" if stations else "Render",
-                      lambda s=s: observations(s, stations)) for s in STATIONS],
+                      lambda s=s: observations(s, stations, noter)) for s in STATIONS],
         "marees": [(f"marees-{p}.json", 720, "api-maree.fr" if secrets.get("API_MAREE_KEY") else "Render",
-                    lambda p=p: marees(p, secrets)) for p in PORTS],
-        "radar": [("radar.json", 10, "Render · métadonnées", radar)],
+                    lambda p=p: marees(p, secrets, noter)) for p in PORTS],
+        "radar": [("radar.json", 10, "Render · métadonnées", lambda: radar(noter))],
         "arome-pi": [("arome-pi.json", 10, "Render · 24 échéances",
                       lambda: prevision_immediate(RENDER + "arome/pi/cache"))],
         "arome": [(ARCHIVE, 30, "GitHub", None)]
