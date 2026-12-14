@@ -1,5 +1,7 @@
 # Météo La Rochelle sur Synology DS120j
 
+Si le site fonctionne déjà dans Web Station, passer directement à la [mise à jour de la tâche DSM](#5-maintenir-les-données-à-jour).
+
 Le premier essai mesure la RAM utilisée pour préparer les fichiers du site. Il fonctionne sans clé API et sans SSH, avec Python 3.8 ou plus récent et sa bibliothèque standard. Il ne modifie ni Web Station, ni le site de voyages, ni la configuration de Render ou de GitHub.
 
 ## 1. Lancer l’essai privé
@@ -41,13 +43,13 @@ Le pilote utilise un verrou commun à toutes les commandes du même projet. Par 
 | AROME PI | Vérifier le cycle et décompresser les 24 échéances de 15 minutes. | Render avec secours sur GitHub. |
 | AROME | Télécharger le gzip, contrôler les 51 échéances de vent une par une puis conserver le gzip. | Archive de production préparée par Render et publiée sur GitHub. |
 
-Les calculs au clic sont réalisés par le navigateur. Les cartes ARPEGE continuent d’utiliser GitHub. Le bouton d’actualisation de la station relit les fichiers du NAS. Il ne lance aucune tâche DSM. Les données peuvent donc dater de la collecte précédente. Les requêtes au point en dehors des grilles locales restent limitées au cache WCS de secours publié sur GitHub Pages.
+Les calculs au clic sont réalisés par le navigateur. Les cartes ARPEGE continuent d’utiliser GitHub. Le premier essai utilise des fichiers statiques. La section 5 explique comment vérifier le vent et le radar à la demande. Les requêtes au point en dehors des grilles locales restent limitées au cache WCS de secours publié sur GitHub Pages.
 
 Ce premier test exclut la charge des visiteurs, le décodage du radar brut et la fabrication complète des prévisions à partir des GRIB2. L’absence de NumPy, ecCodes ou h5py est normale pour un essai sans dépendances. Une étape en échec laisse en place sa dernière copie valide si elle existe. Un code de sortie non nul invite à consulter le rapport, y compris si certaines étapes ont réussi.
 
 ## 3. Installer dans Web Station
 
-Avec une première copie de la branche `nas` déjà installée pour le test RAM, télécharger le [ZIP mis à jour](https://github.com/alexandreguilloux85/meteo-la-rochelle/archive/refs/heads/nas.zip) et recopier le contenu du sous-dossier `nas` dans le sous-dossier `nas` existant. Ne pas imbriquer les dossiers. Pour cette mise à jour, les fichiers de `public` sont inchangés. Conserver les rapports et la configuration privée.
+Avec une première copie de la branche `nas` déjà installée pour le test RAM, télécharger le [ZIP mis à jour](https://github.com/alexandreguilloux85/meteo-la-rochelle/archive/refs/heads/nas.zip) et mettre à jour les deux sous-dossiers `nas` et `public` du projet privé sans les imbriquer. Conserver les rapports et la configuration privée.
 
 1. Dans File Station, créer le dossier vide `web/meteo`. Vérifier son emplacement dans **Propriétés**. L’exemple utilise `/volume1/web/meteo`. Donner à la tâche DSM le droit de lire et d’écrire dans ce dossier. Accorder au groupe `http` la lecture du site et de ses sous-dossiers. Le projet privé reste hors des dossiers du serveur web.
 2. Dans la tâche qui a réussi le test RAM, remplacer la commande et exécuter manuellement une seule fois.
@@ -81,7 +83,7 @@ Lancer ce test avant de programmer l’actualisation.
 
 La commande vérifie les trois stations et les trois ports en direct. Chaque étape a besoin de sa clé. Si elle manque, le rapport le signale et les autres étapes continuent. Aucun appel à Render, aucune modification du site. Les données de cet essai sont supprimées à la fin. Dans `rapport-direct.txt`, vérifier les trois lignes Météo-France, les trois lignes api-maree.fr et les deux bilans de mémoire.
 
-Sur DSM avec Python 3.8, le script utilise la date locale du NAS pour sélectionner les jours de marée. Vérifier que le fuseau horaire de DSM correspond à Paris. Les deux requêtes demandent les horaires en `Europe/Paris`. La mention `time.tzset absent` est informative. Pour mettre à jour une installation qui possède déjà la commande `direct`, remplacer uniquement `nas/collecte.py` dans le projet privé puis relancer `direct`. Conserver les clés existantes.
+Sur DSM avec Python 3.8, le script utilise la date locale du NAS pour sélectionner les jours de marée. Vérifier que le fuseau horaire de DSM correspond à Paris. Les deux requêtes demandent les horaires en `Europe/Paris`. La mention `time.tzset absent` est informative. Conserver les clés existantes lors des mises à jour.
 
 Pour les stations, les marées et les métadonnées radar, une connexion refusée ou interrompue et certaines erreurs du serveur déclenchent au maximum deux nouvelles tentatives, après 2 puis 5 secondes. Seule la requête concernée est relancée. Le rapport identifie la station ou le service de marée. En cas d’erreur HTTP 401 ou 403, contrôler l’abonnement et la clé. Pour une erreur 429, attendre avant de relancer.
 
@@ -89,25 +91,48 @@ Les commandes `installer`, `actualiser` et `test` lisent la configuration à cha
 
 ## 5. Maintenir les données à jour
 
-Après validation du site, remplacer la commande par celle-ci et programmer une tâche DSM toutes les deux minutes. Le résultat de chaque exécution se consulte dans le planificateur. Cette commande laisse en place les fichiers de l’interface.
+### Activer le vent et le radar à la demande
+
+1. Si le site est déjà installé, attendre la fin d’une éventuelle exécution. Mettre à jour les deux dossiers `nas` et `public` dans le projet **privé** avec la [branche nas](https://github.com/alexandreguilloux85/meteo-la-rochelle/archive/refs/heads/nas.zip). Fusionner les dossiers et remplacer les fichiers du même nom. Conserver `cles-meteo.txt` et les rapports. La commande `installer` est inutile pour cette mise à jour.
+2. Relever l’adresse HTTP utilisée pour ouvrir le site météo en Wi-Fi avec l’IPv4 locale du NAS et le port de Web Station. Utiliser uniquement l’adresse du portail météo, sans chemin de page. Par exemple, pour `http://192.168.1.20:8081/`, indiquer `http://192.168.1.20:8081`. Utiliser l’adresse réelle du NAS à la place de cet exemple.
+3. Dans le planificateur DSM, modifier **la même tâche** d’actualisation. Garder la fréquence de deux minutes et les horaires souhaités. Adapter `MON_COMPTE`, `IP_DU_NAS`, le volume et le port si nécessaire.
 
 ```sh
-/bin/sh "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas/nas/lancer.sh" actualiser "/volume1/web/meteo"
+umask 077
+cd "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas" || exit 1
+/bin/sh ./nas/lancer.sh actualiser "/volume1/web/meteo" "http://IP_DU_NAS:8081" > rapport-actualisation.txt 2>&1
 ```
 
-La tâche `actualiser` vérifie quels fichiers sont à renouveler à chaque passage.
+4. Cliquer sur **Exécuter** une fois. Le premier passage démarre le petit service Python et met à jour l’interface dans Web Station. Les passages suivants relancent le service seulement s’il s’est arrêté, par exemple après un redémarrage du NAS. Tant que le service tourne, il peut répondre même en dehors de la plage de la tâche.
+5. Ouvrir `rapport-actualisation.txt` dans le projet privé. Vérifier la mention **API météo démarrée** ou **API météo active**. Recharger la page à l’adresse indiquée dans la commande. Essayer de changer de station, puis cliquer sur les boutons de la station et du radar. La dernière vérification de chaque source et le pic de mémoire du service figurent dans `rapport-service.txt`. Ce rapport est remplacé à chaque demande et ses compteurs repartent de zéro au redémarrage du service.
 
-| Fichiers récupérés par le NAS | Fréquence visée |
-|---|---|
-| Observations des trois stations | 6 min |
-| Date et paramètres des tuiles radar | 10 min |
-| AROME PI, prévisions immédiates | 1 h |
-| AROME, archive de 51 échéances | 6 h |
-| Marées des trois ports | 12 h |
+Ce mode est destiné au réseau local de confiance. Web Station conserve son port. Le service Python écoute sur le port TCP `8787` de l’IPv4 privée du NAS. Il vérifie l’adresse du portail et répond uniquement aux demandes de mesures et de métadonnées radar. Ces contrôles ne constituent pas une authentification des utilisateurs. En cas de blocage par le pare-feu DSM, limiter tout accès à ce port au réseau local. Ne créer aucune redirection de port sur la box. Cette configuration ne prend pas en charge les noms de domaine ni les portails HTTPS.
 
-Pour AROME et AROME PI, le délai part de la minute du dernier contrôle réussi. Par exemple, après une collecte à 7 h, les prochains contrôles sont prévus à 8 h pour AROME PI et à 13 h pour AROME. Le rapport indique la prochaine échéance pendant l’attente. Si DSM est arrêté ou hors de la plage de planification, le premier passage suivant reprend les contrôles dus. Un fichier manquant est demandé dès le prochain passage. GitHub peut confirmer que l’archive AROME est inchangée grâce à son ETag, ce qui évite de la retransférer.
+### Fréquences de vérification
 
-Ces intervalles concernent les téléchargements de la tâche DSM. Ils laissent inchangées la production des prévisions sur Render et la relecture des fichiers du NAS par le navigateur. Les commandes `test` et `installer` continuent à vérifier toutes les données immédiatement. L’installation et l’actualisation acceptent un autre chemin absolu en dernier argument, par exemple `/volume2/web/meteo`. Aucun workflow GitHub planifié n’est ajouté.
+| Données | Déclenchement | Accès à la source |
+|---|---|---|
+| Vent | Ouverture de la page, changement de station et toutes les 6 min pendant la consultation | Cache de 5 min par station. Météo-France avec la clé privée ou Render si elle est vide. |
+| Radar | Ouverture de la carte, réactivation de la couche et toutes les 10 min si elle est active | Cache de 4 min. Render vérifie le produit et fournit les tuiles. |
+| AROME PI | Tâche DSM | Toutes les heures |
+| AROME | Tâche DSM | Toutes les 6 h |
+| Marées des trois ports | Tâche DSM | Toutes les 12 h |
+
+Le navigateur affiche immédiatement sa dernière copie disponible, puis interroge le NAS. Le clic sur un bouton de station ou de radar force la vérification, même pendant le délai de cache. Deux visiteurs peuvent partager le même contrôle. À l’expiration du cache du NAS, le service demande un contrôle à la source pour éviter de cumuler deux délais de cache. Une vérification peut renvoyer le même relevé ou la même image. En cas de panne, l’actualisation automatique privilégie la dernière copie et un clic manuel signale l’échec.
+
+Sans demande du navigateur, ce mode ne déclenche aucune collecte de station ou de radar sur le NAS. Une éventuelle tâche distincte qui appelle `/api/keepalive` sur Render continue d’agir sur Render. Garder le service Render en fonctionnement pour les tuiles radar et la préparation des prévisions.
+
+Pour AROME et AROME PI, le délai part de la minute du dernier contrôle réussi. Après une collecte à 7 h, les prochains contrôles sont prévus à 8 h pour AROME PI et à 13 h pour AROME. Si DSM est arrêté ou hors de la plage de planification, le premier passage suivant reprend les contrôles dus. Un fichier manquant est demandé dès le prochain passage. GitHub peut confirmer que l’archive AROME est inchangée grâce à son ETag, ce qui évite de la retransférer. Aucun workflow GitHub planifié n’est ajouté.
+
+### Revenir au mode entièrement planifié
+
+Retirer l’adresse HTTP de la même commande et exécuter une fois la tâche. Recharger la page. Cette opération arrête le service, rétablit l’interface statique, puis reprend la collecte des trois stations toutes les 6 minutes et du radar toutes les 10 minutes pendant la plage programmée. Les boutons relisent alors les fichiers locaux. Les fréquences des prévisions et des marées restent identiques.
+
+```sh
+umask 077
+cd "/volume1/homes/MON_COMPTE/meteo-prive/meteo-la-rochelle-nas" || exit 1
+/bin/sh ./nas/lancer.sh actualiser "/volume1/web/meteo" > rapport-actualisation.txt 2>&1
+```
 
 ## 6. Essai GRIB2 facultatif
 
@@ -124,7 +149,7 @@ Cette commande appelle le décodeur du projet sur **un seul paquet SP1 H+1 à H+
 Depuis la racine du dépôt sous Linux, avec Python 3 et Node.js pour les tests JavaScript uniquement.
 
 ```sh
-python3 -B -m unittest discover -s test -p 'test_nas.py'
+python3 -B -m unittest discover -s test -p 'test_nas*.py'
 node --test test/*.test.js
 ```
 

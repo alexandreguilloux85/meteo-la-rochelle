@@ -31,6 +31,37 @@ const URL_OBSERVATIONS_RENDER = URL_SERVEUR_RENDER + "/api/observations";
 const URL_RADAR_TUILES = URL_SERVEUR_RENDER + "/api/radar/tiles";
 const URL_RADAR_METADATA = MODE_NAS ? new URL("data/radar.json", document.baseURI)
     : URL_SERVEUR_RENDER + "/api/radar/metadata";
+const PORT_API_NAS = MODE_NAS && document.querySelector?.('meta[name="meteo-api-port"]')?.content;
+
+async function lireMeteo(url, chemin, forcer, station) {
+    if (PORT_API_NAS) {
+        const controleur = new AbortController();
+        const limite = setTimeout(() => controleur.abort(), 55000);
+        try {
+            const api = new URL(chemin, window.location.origin);
+            const adresseLocale = /^(?:10|127|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.[\d.]+$/;
+            if (api.protocol !== "http:" || !adresseLocale.test(api.hostname)) {
+                throw new Error("Portail local requis");
+            }
+            api.port = PORT_API_NAS;
+            if (station) api.searchParams.set("id_station", station);
+            if (forcer) api.searchParams.set("refresh", "1");
+            const reponse = await fetch(api, {
+                cache: "no-store", credentials: "omit", redirect: "error", signal: controleur.signal
+            });
+            if (!reponse.ok) throw new Error("HTTP " + reponse.status);
+            const secours = reponse.headers.get("X-Meteo-Cache") === "secours";
+            if (forcer && secours) throw new Error("Copie de secours");
+            return { reponse, secours };
+        } catch {
+            // Un clic manuel ne doit pas annoncer une vérification réussie sur la copie locale.
+            if (forcer) throw new Error("Vérification impossible. La dernière copie est conservée.");
+        } finally {
+            clearTimeout(limite);
+        }
+    }
+    return { reponse: await fetch(url, { cache: "no-store" }), secours: Boolean(PORT_API_NAS) };
+}
 const URL_FOND_CARTE = "https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}.png?key=cb1_57wq_1_07826fc0a0495a659d44fac5";
 // --------------------------------------------------
 // PREVISIONS AROME
@@ -992,9 +1023,7 @@ async function chargerRadarInterne(forcerVerification) {
             urlMetadata.searchParams.set("refresh", "1");
         }
 
-        const reponse = await fetch(urlMetadata, {
-            cache: "no-store"
-        });
+        const { reponse, secours } = await lireMeteo(urlMetadata, "/api/radar/metadata", forcerVerification);
         if (!reponse.ok) {
             const detail = await reponse.json().catch(() => null);
             throw new Error(
@@ -1025,6 +1054,7 @@ async function chargerRadarInterne(forcerVerification) {
         } else {
             console.log("Radar inchangé :", metadata.date);
         }
+        if (secours && radarEstActif()) statut.textContent += " · copie de secours";
         return {
             nouveauRadar,
             dateDernierRadar: metadata.date
@@ -1672,9 +1702,9 @@ async function chargerDonneesInterne(idStation, cleCache, forcerVerification) {
             : new URL(URL_OBSERVATIONS_RENDER);
         if (!MODE_NAS) urlObservations.searchParams.set("id_station", idStation);
         if (forcerVerification) urlObservations.searchParams.set("refresh", "1");
-        const reponse = await fetch(urlObservations, {
-            cache: "no-store"
-        });
+        const { reponse, secours } = await lireMeteo(
+            urlObservations, "/api/observations", forcerVerification, idStation
+        );
         if (!reponse.ok) {
             const detail = await reponse.json().catch(() => null);
             throw new Error(
@@ -1707,7 +1737,10 @@ async function chargerDonneesInterne(idStation, cleCache, forcerVerification) {
             dateDernierReleve: dernierReleve.date,
             donnees: nouvellesDonnees
         });
-        if (idStation === selecteurStation.value) afficherDonnees(nouvellesDonnees);
+        if (idStation === selecteurStation.value) {
+            afficherDonnees(nouvellesDonnees);
+            if (secours) document.getElementById("miseAJour").textContent += " · copie de secours";
+        }
 
         console.log("Observations", MODE_NAS ? "NAS" : "Render", idStation, dernierReleve.date);
         return {
@@ -1793,7 +1826,7 @@ async function actualiserDepuisInterface(action, bouton) {
                         minute: "2-digit"
                     }).replace(":", "h");
 
-                if (MODE_NAS) {
+                if (MODE_NAS && !PORT_API_NAS) {
                     statut.textContent = "Fichier de la station relu sur le NAS · dernier relevé à " + heureReleve;
                 } else if (actualisationReussie.nouveauReleve) {
                     statut.textContent = "Nouvelles mesures reçues : " + heureReleve;
@@ -1812,7 +1845,7 @@ async function actualiserDepuisInterface(action, bouton) {
                         minute: "2-digit"
                     }).replace(":", "h");
 
-                statut.textContent = MODE_NAS ? "Fichier radar relu sur le NAS · image de " + heureRadar
+                statut.textContent = MODE_NAS && !PORT_API_NAS ? "Fichier radar relu sur le NAS · image de " + heureRadar
                     : actualisationReussie.nouveauRadar
                     ? "Nouveau radar disponible : " + heureRadar
                     : "Météo-France ne fournit pas de nouveau radar (dernier radar : " +
@@ -1914,8 +1947,9 @@ selecteurStation.addEventListener("change", () => {
 
 function demarrerApplication() {
     if (MODE_NAS) {
-        document.getElementById("sourcesMeteo").textContent =
-            "Les boutons relisent les données du NAS. Les tuiles radar viennent de Render et les cartes ARPEGE de GitHub.";
+        document.getElementById("sourcesMeteo").textContent = PORT_API_NAS
+            ? "Le NAS vérifie la station sélectionnée et le radar à la demande. Les images radar viennent de Render et les cartes ARPEGE de GitHub."
+            : "Les boutons relisent les données du NAS. Les tuiles radar viennent de Render et les cartes ARPEGE de GitHub.";
     }
     window.initialiserMarees?.(MODE_NAS
         ? port => "data/marees-" + encodeURIComponent(port) + ".json"

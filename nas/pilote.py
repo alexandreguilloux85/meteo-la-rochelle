@@ -16,6 +16,7 @@ RACINE = Path(__file__).resolve().parents[1]
 RESERVE = 64 * 1024  # Kio, marge de prudence choisie pour l'essai
 MIO = 1024 * 1024
 TRAVAUX = ("stations", "marees", "radar", "arome-pi", "arome")
+TRAVAUX_PLANIFIES = ("marees", "arome-pi", "arome")
 RAPPORT = None
 
 
@@ -141,7 +142,7 @@ def verifier_ecriture(dossier):
         raise SystemExit("Écriture refusée dans {}. Vérifier les droits du compte de la tâche DSM.".format(dossier))
 
 
-def preparer_site(site, installer):
+def preparer_site(site, installer, port_api=None):
     # Liste fermée. Ni le projet, ni les clés, ni le rapport ne sont publiés.
     fichiers = ("app.js", "arome-calcul-point.js", "arome-paquets-worker.js",
                 "arome-pi.js", "arpege-wms.js", "favicon.ico", "frise-meteo.css",
@@ -184,6 +185,11 @@ def preparer_site(site, installer):
                 contenu = contenu.replace(b'<html lang="fr">', marque, 1)
                 if marque not in contenu:
                     raise SystemExit("Structure index.html incompatible.")
+                if port_api is not None:
+                    if b"<head>" not in contenu:
+                        raise SystemExit("En-tête HTML absent.")
+                    balise = '<meta name="meteo-api-port" content="{}">'.format(port_api)
+                    contenu = contenu.replace(b"<head>", b"<head>\n    " + balise.encode(), 1)
             ecrire(site / nom, contenu)
         noter("Écriture vérifiée · {} fichiers du site installés · dossier data accessible".format(len(fichiers)))
     if not (site / "data").is_dir():
@@ -194,8 +200,8 @@ def main(args):
     global RAPPORT
     action = args[0] if args else "test"
     if (action not in ("test", "installer", "actualiser", "grib", "direct") or
-            len(args) > (2 if action in ("installer", "actualiser") else 1)):
-        raise SystemExit("Usage : /bin/sh nas/lancer.sh test | direct | grib | installer [destination] | actualiser [destination]")
+            len(args) > {"actualiser": 3, "installer": 2}.get(action, 1)):
+        raise SystemExit("Usage : /bin/sh nas/lancer.sh test | direct | grib | installer [destination] | actualiser [destination [origine]]")
     if set(RACINE.parts) & {"web", "web_packages", "www"}:
         raise SystemExit("Le projet doit être dans un dossier privé hors du site.")
     os.umask(0o077)
@@ -246,6 +252,8 @@ def lancer(action, args):
         noter("Essai privé. Archives préparées en amont. Aucun décodage GRIB2 ou HDF5 brut.")
     site = RACINE / "essai-nas"
     travaux = TRAVAUX
+    origine = None
+    echecs = []
     if action in ("installer", "actualiser"):
         site = Path(args[1] if len(args) > 1 else "/volume1/web/meteo")
         noter("Destination Web Station · " + str(site))
@@ -254,9 +262,26 @@ def lancer(action, args):
         travaux = ("stations", "marees")
     elif action == "grib":
         travaux = ("grib",)
+    elif action == "actualiser":
+        import demande
+        preparer_site(site, False)
+        origine = args[2] if len(args) == 3 else None
+        try:
+            if demande.configurer(site, origine, preparer_site, noter):
+                travaux = TRAVAUX_PLANIFIES
+        except (SystemExit, OSError) as exc:
+            noter("[ÉCHEC] Service local · " + (str(exc) if isinstance(exc, SystemExit) else type(exc).__name__))
+            echecs.append("service local")
+            travaux = TRAVAUX_PLANIFIES
+    elif action == "installer":
+        import demande
+        cfg = demande.configuration(site)
+        if cfg:
+            origine = cfg["origine"]
+            travaux = TRAVAUX_PLANIFIES
+        preparer_site(site, True, port_api=cfg["port"] if cfg else None)
     else:
-        preparer_site(site, action != "actualiser")
-    echecs = []
+        preparer_site(site, True)
     for nom in travaux:
         with tempfile.TemporaryDirectory(dir=RACINE, prefix=".mesure-") as tmp:
             if not mesurer(nom, site / "data", Path(tmp), action == "actualiser", direct=action == "direct"):
@@ -272,7 +297,8 @@ def lancer(action, args):
         noter("\nEssai privé après saisie des clés, à lancer une fois dans DSM")
         noter(commande + " direct")
         noter("Actualisation périodique après validation du site")
-        noter(commande + " actualiser " + shlex.quote(str(site)) + "\n")
+        suffixe = " " + shlex.quote(origine) if origine else ""
+        noter(commande + " actualiser " + shlex.quote(str(site)) + suffixe + "\n")
     noter("À vérifier : " + ", ".join(echecs) if echecs else "Toutes les étapes ont réussi.")
     return int(bool(echecs))
 

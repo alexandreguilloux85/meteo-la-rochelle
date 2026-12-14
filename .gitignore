@@ -10,5 +10,6 @@ __pycache__/
 /essai-nas/
 /.nas.lock
 /.nas-arome.json
+/.nas-demande.json
 /.mesure-*/
 /rapport-*.txt

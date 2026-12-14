@@ -114,10 +114,15 @@ def nombre(x):
     return type(x) in (float, int) and math.isfinite(x)
 
 
-def observations(station, cle, noter=None):
+def observations(station, cle, noter=None, forcer=False):
     params = urlencode({"id_station": station, "format": "json"})
     url = (OBS if cle else RENDER + "observations") + "?" + params
-    donnees = demander_json(station, url, {"apikey": cle} if cle else None, noter)
+    if forcer and not cle:
+        url += "&refresh=1"
+    entetes = {"apikey": cle} if cle else None
+    if forcer and cle:
+        entetes["Cache-Control"] = "no-cache"
+    donnees = demander_json(station, url, entetes, noter)
     if not isinstance(donnees, list):
         raise Invalide("liste de relevés attendue")
     mesures = {}
@@ -198,8 +203,9 @@ def marees(port, secrets, noter=None):
     return {"hauteurs": [par_date[t] for t in sorted(par_date)], "extrema": evenements}
 
 
-def radar(noter=None):
-    d = demander_json("radar", RENDER + "radar/metadata", noter=noter)
+def radar(noter=None, forcer=False):
+    url = RENDER + "radar/metadata" + ("?refresh=1" if forcer else "")
+    d = demander_json("radar", url, noter=noter)
     if (d["tile_size"], d["zoom_min"], d["zoom_max"]) != (256, 4, 9):
         raise Invalide("format de tuiles incompatible")
     instant(d["date"])
