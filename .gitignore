@@ -4,3 +4,10 @@ node_modules/
 arome-paquets-test/
 __pycache__/
 .meteo-eccodes/
+
+# Données et diagnostics locaux du Synology
+/essai-nas/
+/.nas.lock
+/.nas-arome.json
+/.mesure-*/
+/rapport-*.txt

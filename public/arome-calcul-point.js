@@ -1,6 +1,12 @@
 "use strict";
 
-function calculerPrevisionsAromeNavigateur(cache, latitude, longitude) {
+function calculerPrevisionsAromeNavigateur(cache, latitude, longitude, {
+    pasSecondes = 3600, horizonSecondes = 51 * 3600
+} = {}) {
+    if (!Number.isInteger(pasSecondes) || pasSecondes <= 0 ||
+        !Number.isInteger(horizonSecondes) || horizonSecondes > 51 * 3600) {
+        throw new Error("Pas ou horizon AROME invalide");
+    }
     function interpoler(grille, valeurs, lat, lon) {
         const x =
             (lon - grille.longitude_depart) /
@@ -60,15 +66,14 @@ function calculerPrevisionsAromeNavigateur(cache, latitude, longitude) {
     const previsions = [];
     const erreurs = [];
 
-    for (let h = 1; h <= 51; h++) {
-        const seconde = h * 3600;
+    for (let seconde = pasSecondes; seconde <= horizonSecondes; seconde += pasSecondes) {
         const donnees = cache.previsions.find(p => p.seconde === seconde);
 
         if (!donnees || !donnees.U || !donnees.V) {
             continue;
         }
 
-        const echeance = "H+" + h;
+        const echeance = "H+" + seconde / 3600;
         try {
             const u = interpoler(
                 donnees.U.grille,

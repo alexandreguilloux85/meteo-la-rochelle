@@ -2,7 +2,10 @@
 
 importScripts("arome-calcul-point.js");
 
-const URL_ARCHIVE = "https://alexandreguilloux85.github.io/meteo-la-rochelle/arome-paquets-cache.json.gz";
+const MODE_NAS = new URL(self.location.href).searchParams.get("nas") === "1";
+const URL_ARCHIVE = MODE_NAS
+    ? new URL("data/arome-paquets-cache.json.gz", self.location.href).href
+    : "https://alexandreguilloux85.github.io/meteo-la-rochelle/arome-paquets-cache.json.gz";
 const URL_SAUVEGARDE = "https://raw.githubusercontent.com/alexandreguilloux85/meteo-la-rochelle/arome-paquets-data/arome-paquets-cache.json.gz";
 const STOCKAGE = "meteo-lr-arome-paquets-v1";
 const VERSION_VERIFICATION = "2";
@@ -145,11 +148,11 @@ async function actualiser(demande, sauvegarder = true) {
     try {
         archive = await chargerArchive(URL_ARCHIVE, demande);
     } catch (erreurPages) {
-        console.warn("GitHub Pages AROME :", erreurPages.message);
+        console.warn("Archive AROME :", erreurPages.message);
         try {
             archive = await chargerArchive(URL_SAUVEGARDE, demande);
         } catch (erreurSauvegarde) {
-            throw new Error(`GitHub Pages (${erreurPages.message}) · Sauvegarde GitHub (${erreurSauvegarde.message})`);
+            throw new Error(`Archive AROME (${erreurPages.message}) · Sauvegarde GitHub (${erreurSauvegarde.message})`);
         }
     }
     if (!archive) return;

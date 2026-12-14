@@ -1,5 +1,7 @@
 # Météo La Rochelle
 
+> **Branche nas** · [Essai de mémoire du Synology DS120j et installation](nas/README.md). La commande de test fonctionne sans clé et conserve les données dans un dossier privé. La suite décrit le site de production qui fournit encore une partie des données.
+
 Site météo hébergé sur GitHub Pages. Render récupère directement les
 observations de la station et sert à la demande les tuiles radar couvrant la
 France entière. Sur la branche `Test_fonction`, le navigateur calcule les

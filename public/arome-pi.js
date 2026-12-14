@@ -6,7 +6,8 @@
         "station-meteo-lr-test.onrender.com", "localhost", "127.0.0.1", "[::1]"
     ];
     const section = document.getElementById("arome-pi");
-    if (!section || !hotes.includes(window.location.hostname)) return;
+    const surNas = document.documentElement.hasAttribute("data-nas");
+    if (!section || (!surNas && !hotes.includes(window.location.hostname))) return;
 
     const statut = document.getElementById("arome-pi-statut");
     const modele = document.getElementById("arome-pi-modele");
@@ -23,6 +24,30 @@
     let minuteurExpiration;
     let message = "Chargement des prévisions immédiates…";
     let previsionsAffichees = [];
+    let cacheNas;
+
+    async function lirePrevisionsNas(point, signal, forcer) {
+        // Réutiliser la grille pour les clics successifs, même hors connexion.
+        if (!cacheNas || forcer || Date.now() >= cacheNas.expire) {
+            const r = await fetch("data/arome-pi.json", { cache: "no-store", signal });
+            if (!r.ok) throw new Error("Fichier AROME PI indisponible");
+            const grille = await r.json();
+            if (signal.aborted) throw new Error("Point modifié");
+            cacheNas = { grille, expire: Date.now() + intervalleNormal };
+        }
+        const { grille } = cacheNas;
+        const z = grille.zone;
+        if (point.lat < z.latMin || point.lat > z.latMax || point.lon < z.lonMin || point.lon > z.lonMax) {
+            return { hors_zone: true };
+        }
+        const resultat = calculerPrevisionsAromeNavigateur(grille, point.lat, point.lon, {
+            pasSecondes: 900, horizonSecondes: 21600
+        });
+        if (resultat.previsions.length !== 24) throw new Error("Cycle PI incomplet");
+        resultat.actualisation_retardee = Date.now() - Date.parse(grille.modele) > 2 * 3600000;
+        for (const p of resultat.previsions) p.direction = p.vitesse === 0 ? null : p.direction % 360;
+        return resultat;
+    }
 
     function mettreAJourAffichage(nouvellesPrevisions) {
         clearTimeout(minuteurExpiration);
@@ -64,16 +89,22 @@
 
         const controleur = new AbortController();
         point.requete = controleur;
+        const forcer = point.relire;
         point.relire = false;
         const limite = setTimeout(() => controleur.abort(), 12000);
         let delaiRequete = intervalleNormal;
         let nouvellesPrevisions;
         try {
-            const parametres = new URLSearchParams({ lat: point.lat, lon: point.lon });
-            const reponse = await fetch(URL_SERVEUR_RENDER + "/api/arome/pi/vent?" + parametres, {
-                cache: "no-store", signal: controleur.signal
-            });
-            const resultat = await reponse.json();
+            let reponse, resultat;
+            if (surNas) {
+                resultat = await lirePrevisionsNas(point, controleur.signal, forcer);
+            } else {
+                const parametres = new URLSearchParams({ lat: point.lat, lon: point.lon });
+                reponse = await fetch(URL_SERVEUR_RENDER + "/api/arome/pi/vent?" + parametres, {
+                    cache: "no-store", signal: controleur.signal
+                });
+                resultat = await reponse.json();
+            }
             if (selection !== point) return;
             if (resultat.hors_zone) {
                 point.horsZone = true;
@@ -81,10 +112,10 @@
                 return;
             }
 
-            const calculEnCours = reponse.status === 202 || resultat.actualisation_en_cours;
+            const calculEnCours = reponse?.status === 202 || resultat.actualisation_en_cours;
             if (calculEnCours) delaiRequete = intervallePendantCalcul;
             const heureCycle = Date.parse(resultat.modele);
-            if (reponse.ok && resultat.succes && Number.isFinite(heureCycle) &&
+            if ((surNas || reponse.ok) && resultat.succes && Number.isFinite(heureCycle) &&
                 Array.isArray(resultat.previsions)) {
                 nouvellesPrevisions = resultat.previsions
                     .map(p => ({ ...p, validite: Date.parse(p.date) }))

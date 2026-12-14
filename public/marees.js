@@ -375,8 +375,9 @@
             actualiserAffichage(instant, jour);
             const delai = echec ? DELAI_NOUVEL_ESSAI : DELAI_ACTUALISATION;
             if (chargement || (jourDemande === jour && instant - derniereDemande < delai)) return;
-            const adresse = new URL(url, document.baseURI);
-            adresse.searchParams.set("port", selecteurPort.value);
+            const fichier = typeof url === "function";
+            const adresse = new URL(fichier ? url(selecteurPort.value) : url, document.baseURI);
+            if (!fichier) adresse.searchParams.set("port", selecteurPort.value);
             const demande = new AbortController();
             chargement = demande;
             derniereDemande = instant;
@@ -384,7 +385,7 @@
             const limite = setTimeout(() => demande.abort(), 30000);
             let nouvelles;
             try {
-                const reponse = await fetch(adresse, { signal: demande.signal });
+                const reponse = await fetch(adresse, { signal: demande.signal, cache: "no-store" });
                 if (!reponse.ok) throw new Error("Prévisions de marée indisponibles.");
                 const predictions = normaliserMarees(await reponse.json());
                 if (predictions.points.length >= 2) nouvelles = predictions;

@@ -22,12 +22,15 @@ let axeNordSud = null;
 let axeEstOuest = null;
 
 const HOTE_PAGES = "alexandreguilloux85.github.io";
+// Le script privé d'installation ajoute data-nas à la copie Web Station.
+const MODE_NAS = document.documentElement.hasAttribute("data-nas");
 const URL_RENDER_PRODUCTION = "https://station-meteo-lr.onrender.com";
-const URL_SERVEUR_RENDER = window.location.hostname === HOTE_PAGES
+const URL_SERVEUR_RENDER = MODE_NAS || window.location.hostname === HOTE_PAGES
     ? URL_RENDER_PRODUCTION : window.location.origin;
 const URL_OBSERVATIONS_RENDER = URL_SERVEUR_RENDER + "/api/observations";
 const URL_RADAR_TUILES = URL_SERVEUR_RENDER + "/api/radar/tiles";
-const URL_RADAR_METADATA = URL_SERVEUR_RENDER + "/api/radar/metadata";
+const URL_RADAR_METADATA = MODE_NAS ? new URL("data/radar.json", document.baseURI)
+    : URL_SERVEUR_RENDER + "/api/radar/metadata";
 const URL_FOND_CARTE = "https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}.png?key=cb1_57wq_1_07826fc0a0495a659d44fac5";
 // --------------------------------------------------
 // PREVISIONS AROME
@@ -506,7 +509,7 @@ function initialiserCarteRadar() {
     // Chargement radar
     chargerRadar();
 
-    // Les tuiles nationales sont republiées toutes les 10 minutes par Actions.
+    // Vérifier la date du dernier produit radar.
     setInterval(chargerRadar, 10 * 60 * 1000);
 }
 
@@ -643,7 +646,9 @@ function pointDansPaquets(lat, lon) {
 
 function obtenirPointLocal(lat, lon, forcer) {
     if (!workerPaquets) {
-        workerPaquets = new Worker(new URL("arome-paquets-worker.js?v=20261127-sauvegarde", document.baseURI));
+        const url = new URL("arome-paquets-worker.js?v=20261214", document.baseURI);
+        if (MODE_NAS) url.searchParams.set("nas", "1");
+        workerPaquets = new Worker(url);
         workerPaquets.onmessage = ({ data }) => {
             if (data.type === "cache-actualise") {
                 // Le point en attente utilisera déjà le cache que le worker vient de vérifier.
@@ -755,8 +760,16 @@ async function obtenirPrevisionsAromePourAffichage(lat, lon, forcer = false) {
             const resultat = await obtenirPointLocal(lat, lon, forcer);
             return { resultat, source: "local" };
         } catch (erreurLocale) {
-            console.warn("Cache GitHub Pages indisponible pour ce point :", erreurLocale.message);
+            console.warn("Archive AROME indisponible pour ce point :", erreurLocale.message);
         }
+    }
+
+    // Aucune route /api sur le site statique. Le secours WCS public reste lisible.
+    if (MODE_NAS) {
+        const cache = await chargerCacheAromeNavigateur();
+        return { resultat: calculerPrevisionsAromeNavigateur(cache, lat, lon), source: "WCS" };
+    }
+    if (pointDansPaquets(lat, lon)) {
         try {
             const resultat = await obtenirPrevisionsAromeAuPoint(
                 URL_PREVISIONS_PAQUETS_POINT, lat, lon
@@ -829,7 +842,7 @@ async function chargerPrevisionsArome(lat, lon, options = {}) {
         const origine = {
             local: resultat.cache_sauvegarde_github
                 ? "AROME calculé sur cet appareil · Sauvegarde GitHub"
-                : "AROME calculé sur cet appareil · Cache GitHub Pages",
+                : "AROME calculé sur cet appareil · Cache " + (MODE_NAS ? "NAS" : "GitHub Pages"),
             GRIB2: "Prévisions AROME GRIB2 depuis Render (secours)",
             WCS: "Prévisions WCS de secours au point sélectionné"
         }[source];
@@ -897,7 +910,10 @@ async function appliquerMetadataRadar(metadata) {
     }
 
     const dateRadar = metadata.date;
-    if (dateRadarAffichee === dateRadar && coucheRadar) return;
+    if (dateRadarAffichee === dateRadar && coucheRadar) {
+        if (radarEstActif()) afficherDateRadar(dateRadar);
+        return;
+    }
 
     const urlTuiles =
         URL_RADAR_TUILES +
@@ -933,7 +949,7 @@ function radarEstActif() {
 function afficherDateRadar(dateRadar) {
     const date = new Date(dateRadar);
     document.getElementById("radarMiseAJour").textContent =
-        "Radar : " + date.toLocaleString("fr-FR", {
+        (MODE_NAS && Date.now() - date.getTime() > 25 * 60000 ? "Radar ancien · " : "Radar : ") + date.toLocaleString("fr-FR", {
             day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
         });
 }
@@ -1556,6 +1572,10 @@ function afficherDonnees(donnees) {
     if (!Array.isArray(donnees) || donnees.length === 0) return;
 
     const dernier = donnees[donnees.length - 1];
+    const age = Date.now() - Date.parse(dernier.date);
+    document.getElementById("miseAJour").textContent =
+        (MODE_NAS && age > 18 * 60000 ? "Relevé ancien · " : "Dernier relevé : ") +
+        new Date(dernier.date).toLocaleString("fr-FR");
     derniereMesureVentStation = dernier;
     actualiserFlecheVentStation();
 
@@ -1586,6 +1606,11 @@ function afficherDonnees(donnees) {
     });
 
     if (donnees24h.length === 0) {
+        if (MODE_NAS) {
+            creerGraphiques([]);
+            document.getElementById("tableau").innerHTML =
+                '<tr><td colspan="7">Aucun relevé dans les dernières 24 h</td></tr>';
+        }
         console.warn("Aucune donnée météo disponible sur les dernières 24 h.");
         return;
     }
@@ -1605,8 +1630,6 @@ function afficherDonnees(donnees) {
             </tr>
         `).join("");
 
-    document.getElementById("miseAJour").textContent =
-        "Dernier relevé : " + new Date(dernier.date).toLocaleString("fr-FR");
 }
 
 const chargementsObservations = new Map();
@@ -1644,8 +1667,10 @@ async function chargerDonnees(forcerVerification = false) {
 
 async function chargerDonneesInterne(idStation, cleCache, forcerVerification) {
     try {
-        const urlObservations = new URL(URL_OBSERVATIONS_RENDER);
-        urlObservations.searchParams.set("id_station", idStation);
+        const urlObservations = MODE_NAS
+            ? new URL("data/observations-" + encodeURIComponent(idStation) + ".json", document.baseURI)
+            : new URL(URL_OBSERVATIONS_RENDER);
+        if (!MODE_NAS) urlObservations.searchParams.set("id_station", idStation);
         if (forcerVerification) urlObservations.searchParams.set("refresh", "1");
         const reponse = await fetch(urlObservations, {
             cache: "no-store"
@@ -1653,7 +1678,7 @@ async function chargerDonneesInterne(idStation, cleCache, forcerVerification) {
         if (!reponse.ok) {
             const detail = await reponse.json().catch(() => null);
             throw new Error(
-                detail?.erreur || "Render observations : HTTP " + reponse.status
+                detail?.erreur || "Observations : HTTP " + reponse.status
             );
         }
 
@@ -1684,33 +1709,14 @@ async function chargerDonneesInterne(idStation, cleCache, forcerVerification) {
         });
         if (idStation === selecteurStation.value) afficherDonnees(nouvellesDonnees);
 
-        if (anciennesDonnees.length === 0) {
-            console.log(
-                "Premiers relevés météo chargés depuis Render :",
-                nouvellesDonnees.length,
-                "· dernier relevé :",
-                new Date(dernierReleve.date).toLocaleString("fr-FR")
-            );
-        } else if (donneesModifiees) {
-            console.log(
-                "Données météo actualisées depuis Render :",
-                nouvellesDonnees.length,
-                "relevés · dernier relevé :",
-                new Date(dernierReleve.date).toLocaleString("fr-FR")
-            );
-        } else {
-            console.log(
-                "Données météo vérifiées auprès de Render : aucune modification détectée · dernier relevé :",
-                new Date(dernierReleve.date).toLocaleString("fr-FR")
-            );
-        }
+        console.log("Observations", MODE_NAS ? "NAS" : "Render", idStation, dernierReleve.date);
         return {
             nouveauReleve,
             donneesModifiees,
             dateDernierReleve: dernierReleve.date
         };
     } catch (erreur) {
-        console.error("Vérification des relevés météo via Render impossible :", erreur);
+        console.error("Vérification des relevés météo impossible :", erreur);
         const cache = lireCacheLocal(cleCache);
         if (idStation === selecteurStation.value &&
             (!Array.isArray(cache?.donnees) || cache.donnees.length === 0)) {
@@ -1787,7 +1793,9 @@ async function actualiserDepuisInterface(action, bouton) {
                         minute: "2-digit"
                     }).replace(":", "h");
 
-                if (actualisationReussie.nouveauReleve) {
+                if (MODE_NAS) {
+                    statut.textContent = "Fichier de la station relu sur le NAS · dernier relevé à " + heureReleve;
+                } else if (actualisationReussie.nouveauReleve) {
                     statut.textContent = "Nouvelles mesures reçues : " + heureReleve;
                 } else if (actualisationReussie.donneesModifiees) {
                     statut.textContent = "Mesures corrigées : dernier relevé " + heureReleve;
@@ -1804,7 +1812,8 @@ async function actualiserDepuisInterface(action, bouton) {
                         minute: "2-digit"
                     }).replace(":", "h");
 
-                statut.textContent = actualisationReussie.nouveauRadar
+                statut.textContent = MODE_NAS ? "Fichier radar relu sur le NAS · image de " + heureRadar
+                    : actualisationReussie.nouveauRadar
                     ? "Nouveau radar disponible : " + heureRadar
                     : "Météo-France ne fournit pas de nouveau radar (dernier radar : " +
                       heureRadar + ")";
@@ -1830,11 +1839,16 @@ async function actualiserDepuisInterface(action, bouton) {
             } else if (resultat.cache_sauvegarde_github) {
                 statut.textContent = "Prévisions calculées sur cet appareil depuis la sauvegarde GitHub.";
             } else {
-                statut.textContent = "Archive GitHub Pages vérifiée. Prévisions calculées sur cet appareil.";
+                statut.textContent = "Archive " + (MODE_NAS ? "du NAS" : "GitHub Pages") +
+                    " vérifiée. Prévisions calculées sur cet appareil.";
             }
             return;
         }
 
+        if (MODE_NAS) {
+            statut.textContent = "Prévisions WCS de secours affichées depuis GitHub Pages.";
+            return;
+        }
         const etatPaquets = await fetch(URL_STATUT_PAQUETS, {
             cache: "no-store", signal: AbortSignal.timeout?.(10000)
         }).then(reponse => reponse.ok ? reponse.json() : null).catch(() => null);
@@ -1899,12 +1913,16 @@ selecteurStation.addEventListener("change", () => {
 });
 
 function demarrerApplication() {
-    window.initialiserMarees?.(URL_SERVEUR_RENDER + "/api/marees");
+    if (MODE_NAS) {
+        document.getElementById("sourcesMeteo").textContent =
+            "Les boutons relisent les données du NAS. Les tuiles radar viennent de Render et les cartes ARPEGE de GitHub.";
+    }
+    window.initialiserMarees?.(MODE_NAS
+        ? port => "data/marees-" + encodeURIComponent(port) + ".json"
+        : URL_SERVEUR_RENDER + "/api/marees");
     // Afficher la carte et les données en cache sans attendre le serveur.
     initialiserCarteRadar();
     chargerDonnees();
-
-    // Les observations et le radar sont récupérés directement depuis Render.
 }
 
 demarrerApplication();
