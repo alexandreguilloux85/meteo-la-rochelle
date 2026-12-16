@@ -1,0 +1,26 @@
+name: Test robustesse AROME PI
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'arome-pi-vent.js'
+      - 'arome-pi-reseau.js'
+      - 'test/arome-pi-reseau.test.js'
+      - '.github/workflows/test-arome-pi-reseau.yml'
+      - '.github/workflows/publish-arome-pi-cache.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          node --check arome-pi-vent.js
+          node --check arome-pi-reseau.js
+          node --test test/arome-pi-reseau.test.js test/memoire-arome.test.js

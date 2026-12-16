@@ -4,8 +4,8 @@ const { setTimeout: attendre } = require("node:timers/promises");
 const { decoderGrib } = require("./arome-grib2");
 const { essayerDemarrer } = require("./traitement-lourd");
 const { compresserCacheArome } = require("./arome-cache-stream");
-const { lireSauvegardeArome, jetonSauvegardeArome, signalerSauvegardeArome } =
-    require("./arome-cache-pages");
+const { lireSauvegardeArome, jetonSauvegardeArome } = require("./arome-cache-pages");
+const { avecReprises, ErreurHttpPi, publierObjetPi, envoyerDispatchPi } = require("./arome-pi-reseau");
 
 const WCS = "https://public-api.meteofrance.fr/public/aromepi/1.0/wcs/" +
     "MF-NWP-HIGHRES-AROMEPI-0025-FRANCE-WCS";
@@ -98,6 +98,9 @@ function installerAromePiVent(app, { apiKey, calculerPrevisionsArome, service })
     let erreurRestauration = null;
     let publicationGithub = "non_demarre";
     let erreurPublication = null;
+    let publicationEnCours = false;
+    let prochainePublication = 0;
+    let modeleSignale = null;
 
     function cacheDisponible() {
         return Boolean(cache && Date.parse(cache.modele) + HORIZON_SECONDES * 1000 > Date.now());
@@ -140,26 +143,34 @@ function installerAromePiVent(app, { apiKey, calculerPrevisionsArome, service })
     }
 
     async function signalerSauvegardeGitHub(cycle, compresse) {
+        if (publicationEnCours) return;
         const jeton = jetonSauvegardeArome();
         if (!jeton) {
             publicationGithub = "non_configuree";
             erreurPublication = "Configurer GITHUB_PAQUETS_PUBLISH_TOKEN sur Render";
+            prochainePublication = Date.now() + DELAI_REESSAI_MS;
             return;
         }
+        publicationEnCours = true;
         publicationGithub = "envoi";
         erreurPublication = null;
         try {
-            await signalerSauvegardeArome(jeton, {
+            // Le gzip devient un objet Git immuable AVANT le dispatch.
+            // Le workflow ne dépend plus d'un cache Render encore en mémoire.
+            const objet = await publierObjetPi(jeton, compresse);
+            await envoyerDispatchPi(jeton, {
                 evenement: production ? "arome-pi-production-cache-ready" : "arome-pi-cache-ready",
-                modele: cycle.modele,
-                compresse,
-                userAgent: "meteo-la-rochelle-arome-pi"
+                modele: cycle.modele, objet
             });
+            modeleSignale = cycle.modele;
             publicationGithub = "demande_envoyee";
         } catch (erreur) {
             publicationGithub = "echec";
             erreurPublication = erreur.message;
             console.warn("AROME-PI : sauvegarde GitHub non envoyée :", erreur.message);
+        } finally {
+            prochainePublication = Date.now() + DELAI_REESSAI_MS;
+            publicationEnCours = false;
         }
     }
 
@@ -170,6 +181,7 @@ function installerAromePiVent(app, { apiKey, calculerPrevisionsArome, service })
             await attendre(INTERVALLE_WCS_MS, undefined, { signal });
             liberer = essayerDemarrer("arome-pi-vent");
         }
+        if (signal.aborted) { liberer(); signal.throwIfAborted(); }
         return liberer;
     }
 
@@ -178,40 +190,47 @@ function installerAromePiVent(app, { apiKey, calculerPrevisionsArome, service })
         url.searchParams.set("service", "WCS");
         url.searchParams.set("version", "2.0.1");
         for (const [nom, valeur] of parametres) url.searchParams.append(nom, valeur);
-        const liberer = await attendreVerrouPi(signal);
-        try {
-            const reponse = await fetch(url, {
-                headers: { apikey: apiKey },
-                signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)])
-            });
-            if (!reponse.ok) {
-                await reponse.body?.cancel().catch(() => {});
-                if (reponse.status === 401 || (operation === "GetCapabilities" && reponse.status === 403)) {
-                    throw new Error("La clé API du serveur doit être autorisée pour AROME Prévision Immédiate.");
+        const label = [operation, url.searchParams.get("coverageid"),
+            ...url.searchParams.getAll("subset").filter(v => v.startsWith("time("))].filter(Boolean).join(" ");
+        return avecReprises(async () => {
+            const liberer = await attendreVerrouPi(signal);
+            try {
+                const reponse = await fetch(url, {
+                    headers: { apikey: apiKey },
+                    signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)])
+                });
+                if (!reponse.ok) {
+                    await reponse.body?.cancel().catch(() => {});
+                    if (reponse.status === 401 || reponse.status === 403) {
+                        throw new Error("La clé API du serveur doit être autorisée pour AROME Prévision Immédiate.");
+                    }
+                    throw new ErreurHttpPi(reponse, operation);
                 }
-                throw new Error(`Météo-France ${operation} : HTTP ${reponse.status}.`);
+                if (!reponse.body) throw new Error("Réponse WCS AROME-PI sans contenu.");
+                let octets = 0;
+                const blocs = [];
+                const limite = operation === "GetCapabilities" ? MAX_JSON_OCTETS : MAX_GRIB_OCTETS;
+                for await (const bloc of reponse.body) {
+                    octets += bloc.length;
+                    if (octets > limite) throw new Error("Réponse WCS AROME-PI trop volumineuse.");
+                    blocs.push(bloc);
+                }
+                const brut = Buffer.concat(blocs, octets);
+                if (operation === "GetCapabilities") return brut.toString("utf8");
+                const donnees = decoderGrib(brut, MAX_POINTS_PAR_CHAMP);
+                if (!couvreZone(donnees.grille) || !donnees.valeurs.every(Number.isFinite)) {
+                    throw new Error("Grille AROME-PI incomplète pour la zone.");
+                }
+                return donnees;
+            } finally {
+                // Relâcher avant le délai de reprise ; radar et AROME restent libres.
+                liberer();
             }
-            if (operation === "GetCapabilities") return await reponse.text();
-            if (!reponse.body) throw new Error("Réponse GRIB2 AROME-PI sans contenu.");
-            let octets = 0;
-            const blocs = [];
-            for await (const bloc of reponse.body) {
-                octets += bloc.length;
-                if (octets > MAX_GRIB_OCTETS) throw new Error("Champ AROME-PI trop volumineux pour la zone.");
-                blocs.push(bloc);
-            }
-            const donnees = decoderGrib(Buffer.concat(blocs, octets), MAX_POINTS_PAR_CHAMP);
-            if (!couvreZone(donnees.grille) || !donnees.valeurs.every(Number.isFinite)) {
-                throw new Error("Grille AROME-PI incomplète pour la zone.");
-            }
-            return donnees;
-        } finally {
-            liberer();
-        }
+        }, { signal, label, retry404: operation === "GetCoverage" });
     }
 
     async function chargerCycle(modeleAttendu, maintenant) {
-        const signal = AbortSignal.timeout(5 * 60_000);
+        const signal = AbortSignal.timeout(10 * 60_000);
         const catalogue = await lireWcs("GetCapabilities", [["language", "fre"]], signal);
         const cycle = choisirCycle(catalogue, modeleAttendu,
             cache ? Date.parse(cache.modele) : 0, maintenant);
@@ -251,6 +270,11 @@ function installerAromePiVent(app, { apiKey, calculerPrevisionsArome, service })
     function verifierCycle() {
         const maintenant = Date.now();
         const modeleAttendu = Math.floor((maintenant - DELAI_PUBLICATION_MS) / HEURE_MS) * HEURE_MS;
+        // Réessayer une publication GitHub non envoyée sans recalculer les GRIB.
+        if (branche && cacheDisponible() && origineCache === "Météo-France" &&
+            !publicationEnCours && modeleSignale !== cache.modele && maintenant >= prochainePublication) {
+            void signalerSauvegardeGitHub(cache, cacheCompresse);
+        }
         if (!apiKey || !restaurationTerminee || actualisationEnCours || maintenant < prochainEssai ||
             (cache && Date.parse(cache.modele) >= modeleAttendu)) return modeleAttendu;
 
@@ -262,8 +286,9 @@ function installerAromePiVent(app, { apiKey, calculerPrevisionsArome, service })
             erreurActualisation = null;
             if (branche) void signalerSauvegardeGitHub(resultat, gzip);
         }).catch(erreur => {
-            erreurActualisation = erreur.message;
-            console.warn("Actualisation du vent AROME-PI :", erreur.message);
+            erreurActualisation = erreur.name === "TimeoutError" || erreur.name === "AbortError"
+                ? "Délai maximal du cycle AROME-PI atteint (10 minutes)." : erreur.message;
+            console.warn("Actualisation du vent AROME-PI :", erreurActualisation);
         }).finally(() => {
             prochainEssai = Date.now() + DELAI_REESSAI_MS;
             actualisationEnCours = false;
@@ -286,7 +311,8 @@ function installerAromePiVent(app, { apiKey, calculerPrevisionsArome, service })
             restauration_pages: restaurationSauvegarde,
             erreur_restauration_pages: erreurRestauration,
             publication_github: publicationGithub,
-            erreur_publication_github: erreurPublication
+            erreur_publication_github: erreurPublication,
+            modele_publication_github: modeleSignale
         });
     });
 
