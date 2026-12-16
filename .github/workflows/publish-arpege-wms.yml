@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/publish-arpege-wms.yml'
+      - '.github/scripts/arpege_wms_http.py'
+      - 'test/test_arpege_wms_http.py'
   workflow_dispatch:
   repository_dispatch:
     types: [arpege-wms-refresh]
@@ -89,6 +91,9 @@ jobs:
       - name: Installer Pillow
         if: steps.quota.outputs.allowed == 'true'
         run: python -m pip install Pillow
+      - name: Tester les reprises réseau et la validation PNG
+        if: steps.quota.outputs.allowed == 'true'
+        run: python -m unittest discover -s test -p 'test_arpege_wms_http.py' -v
       - name: Récupérer et vérifier les PNG ARPEGE
         if: steps.quota.outputs.allowed == 'true'
         id: wms
@@ -97,14 +102,14 @@ jobs:
           METEO_API_KEY: ${{ secrets.METEO_API_KEY }}
         run: |
           python - <<'PY'
-          import os, json, math, re, time, io
+          import os, json, math, re, time, sys
           from datetime import datetime, timezone, timedelta
           from pathlib import Path
           from urllib.request import Request, urlopen
-          from urllib.parse import urlencode
-          from urllib.error import HTTPError, URLError
           from xml.etree import ElementTree as ET
           from PIL import Image
+          sys.path.insert(0, str(Path('.github/scripts').resolve()))
+          from arpege_wms_http import get_wms, validate_png
 
           out = Path("arpege-wms-output")
           out.mkdir(exist_ok=True)
@@ -112,31 +117,8 @@ jobs:
           if not key:
               raise SystemExit("Secret METEO_ARPEGE_API_KEY absent : ajouter une clé autorisée pour API Modèle ARPEGE.")
           base = "https://public-api.meteofrance.fr/public/arpege/1.0/wms/MF-NWP-GLOBAL-ARPEGE-01-GLOBE-WMS/"
-          def get(action, params):
-              req = Request(base + action + "?" + urlencode(params), headers={"apikey": key, "Accept": "image/png" if action == "GetMap" else "application/xml"})
-              for attempt in range(3):
-                  try:
-                      with urlopen(req, timeout=45) as response:
-                          data = response.read(12 * 1024 * 1024 + 1)
-                          if len(data) > 12 * 1024 * 1024:
-                              raise SystemExit("Réponse WMS trop volumineuse")
-                          return data
-                  except HTTPError as exc:
-                      code = exc.code
-                      if code not in (429, 500, 502, 503, 504) or attempt == 2:
-                          raise SystemExit(f"{action} : HTTP {code}. Anciennes cartes conservées.") from None
-                      delay = 3 * (attempt + 1)
-                      try:
-                          delay = max(delay, min(30, int(exc.headers.get("Retry-After", "0"))))
-                      except ValueError:
-                          pass
-                      print(f"{action} : HTTP {code}, nouvelle tentative dans {delay}s", flush=True)
-                      time.sleep(delay)
-                  except (URLError, TimeoutError):
-                      if attempt == 2:
-                          raise SystemExit(f"{action} : connexion impossible. Anciennes cartes conservées.") from None
-                      time.sleep(3 * (attempt + 1))
-
+          def get(action, params, validate=None):
+              return get_wms(base, key, action, params, validate=validate)
 
           raw = get("GetCapabilities", {"service":"WMS","version":"1.3.0","language":"fre"})
           root = ET.fromstring(raw)
@@ -253,14 +235,7 @@ jobs:
                   params = {"service":"WMS","version":"1.3.0","crs":crs,"layers":layer["name"],"styles":style,"reference_time":iso(run),"time":iso(valid),"bbox":",".join(map(str,bbox)),"format":"image/png","width":width,"height":height,"transparent":"true"}
                   if kind=="vent": params["elevation"]="10"
                   started = time.monotonic()
-                  payload = get("GetMap",params)
-                  if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
-                      raise SystemExit(f"{kind} : réponse non PNG (erreur WMS)")
-                  image = Image.open(io.BytesIO(payload)).convert("RGBA")
-                  if image.size != (width,height): raise SystemExit("Dimensions PNG inattendues")
-                  alpha = image.getchannel("A")
-                  if alpha.getextrema()[0] == 255 or alpha.getextrema()[1] == 0:
-                      raise SystemExit(f"{kind} : image opaque ou vide, incompatible avec une superposition")
+                  image = get("GetMap", params, validate=lambda payload: validate_png(payload, (width,height)))
                   if crs=="EPSG:4326":
                       # Reprojection des lignes latitude régulière vers Web Mercator.
                       projected = Image.new("RGBA",(width,height))
