@@ -15,6 +15,8 @@ const DELAI_REESSAI_MS = 4 * 60 * 1000;
 const INTERVALLE_WCS_MS = 1500;
 const PAS_SECONDES = 15 * 60;
 const HORIZON_SECONDES = 6 * 3600;
+// Le catalogue XML WCS est indépendant de la taille des caches JSON et GRIB.
+const MAX_CATALOGUE_XML_OCTETS = 8 * 1024 * 1024;
 const MAX_GRIB_OCTETS = 512 * 1024;
 const MAX_POINTS_PAR_CHAMP = 1024;
 const MAX_JSON_OCTETS = 1024 * 1024;
@@ -209,14 +211,19 @@ function installerAromePiVent(app, { apiKey, calculerPrevisionsArome, service })
                 if (!reponse.body) throw new Error("Réponse WCS AROME-PI sans contenu.");
                 let octets = 0;
                 const blocs = [];
-                const limite = operation === "GetCapabilities" ? MAX_JSON_OCTETS : MAX_GRIB_OCTETS;
+                const limite = operation === "GetCapabilities" ? MAX_CATALOGUE_XML_OCTETS : MAX_GRIB_OCTETS;
                 for await (const bloc of reponse.body) {
                     octets += bloc.length;
-                    if (octets > limite) throw new Error("Réponse WCS AROME-PI trop volumineuse.");
+                    if (octets > limite) {
+                        throw new Error(`Réponse WCS AROME-PI trop volumineuse (${label}) : ${octets} octets reçus, limite ${limite} octets.`);
+                    }
                     blocs.push(bloc);
                 }
                 const brut = Buffer.concat(blocs, octets);
-                if (operation === "GetCapabilities") return brut.toString("utf8");
+                if (operation === "GetCapabilities") {
+                    console.log(`AROME-PI : catalogue GetCapabilities reçu (${octets} octets).`);
+                    return brut.toString("utf8");
+                }
                 const donnees = decoderGrib(brut, MAX_POINTS_PAR_CHAMP);
                 if (!couvreZone(donnees.grille) || !donnees.valeurs.every(Number.isFinite)) {
                     throw new Error("Grille AROME-PI incomplète pour la zone.");
