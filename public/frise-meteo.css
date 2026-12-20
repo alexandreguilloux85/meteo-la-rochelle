@@ -10,7 +10,7 @@
     margin: 10px 0 5px;
 }
 .table-frise {
-    width: 100%;
+    width: max-content;
     min-width: 100%;
     border-collapse: separate;
     border-spacing: 0;
@@ -20,9 +20,9 @@
 }
 .table-frise th,
 .table-frise td {
-    min-width: 0;
+    min-width: 41px;
     height: 34px;
-    padding: 6px 1px;
+    padding: 6px 4px;
     border-bottom: 1px solid #e8edf3;
     text-align: center;
     vertical-align: middle;
@@ -45,7 +45,6 @@
     position: sticky;
     left: 0;
     z-index: 2;
-    width: 105px;
     min-width: 105px;
     max-width: 105px;
     text-align: left;
@@ -67,8 +66,6 @@
 }
 .table-frise .frise-icone {
     display: inline-block;
-    width: 44px;
-    height: 44px;
     vertical-align: middle;
     overflow: visible;
 }
