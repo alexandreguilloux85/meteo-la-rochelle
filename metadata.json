@@ -1,6 +1,6 @@
 {
   "source": "Météo-France",
-  "modele": "2026-12-24T12:00:00Z",
+  "modele": "2026-12-24T18:00:00Z",
   "bounds": [
     [
       35,
@@ -14,44 +14,23 @@
   "zoom": 5,
   "echeances": [
     {
-      "validite": "2026-12-24T18:00:00Z",
-      "layers": {
-        "vent": {
-          "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
-          "style": "UV__HEIGHT__BEAUF_NO_SHADING",
-          "crs_source": "EPSG:4326",
-          "bytes": 228427,
-          "seconds": 3.28,
-          "file": "snapshots/20261224T120000Z-20261224T180000Z/vent.png"
-        },
-        "pression": {
-          "layer": "PRESSURE__MEAN_SEA_LEVEL",
-          "style": "P__SEA__NO_SHADING",
-          "crs_source": "EPSG:4326",
-          "bytes": 129914,
-          "seconds": 2.79,
-          "file": "snapshots/20261224T120000Z-20261224T180000Z/pression.png"
-        }
-      }
-    },
-    {
       "validite": "2026-12-25T00:00:00Z",
       "layers": {
         "vent": {
           "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
           "style": "UV__HEIGHT__BEAUF_NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 219124,
-          "seconds": 2.87,
-          "file": "snapshots/20261224T120000Z-20261225T000000Z/vent.png"
+          "bytes": 219287,
+          "seconds": 2.9,
+          "file": "snapshots/20261224T180000Z-20261225T000000Z/vent.png"
         },
         "pression": {
           "layer": "PRESSURE__MEAN_SEA_LEVEL",
           "style": "P__SEA__NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 131055,
-          "seconds": 2.9,
-          "file": "snapshots/20261224T120000Z-20261225T000000Z/pression.png"
+          "bytes": 124644,
+          "seconds": 2.37,
+          "file": "snapshots/20261224T180000Z-20261225T000000Z/pression.png"
         }
       }
     },
@@ -62,17 +41,17 @@
           "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
           "style": "UV__HEIGHT__BEAUF_NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 219096,
-          "seconds": 2.92,
-          "file": "snapshots/20261224T120000Z-20261225T060000Z/vent.png"
+          "bytes": 217467,
+          "seconds": 2.7,
+          "file": "snapshots/20261224T180000Z-20261225T060000Z/vent.png"
         },
         "pression": {
           "layer": "PRESSURE__MEAN_SEA_LEVEL",
           "style": "P__SEA__NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 124632,
-          "seconds": 2.76,
-          "file": "snapshots/20261224T120000Z-20261225T060000Z/pression.png"
+          "bytes": 123102,
+          "seconds": 2.51,
+          "file": "snapshots/20261224T180000Z-20261225T060000Z/pression.png"
         }
       }
     },
@@ -83,17 +62,17 @@
           "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
           "style": "UV__HEIGHT__BEAUF_NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 224528,
-          "seconds": 2.91,
-          "file": "snapshots/20261224T120000Z-20261225T120000Z/vent.png"
+          "bytes": 223464,
+          "seconds": 2.86,
+          "file": "snapshots/20261224T180000Z-20261225T120000Z/vent.png"
         },
         "pression": {
           "layer": "PRESSURE__MEAN_SEA_LEVEL",
           "style": "P__SEA__NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 124093,
-          "seconds": 2.71,
-          "file": "snapshots/20261224T120000Z-20261225T120000Z/pression.png"
+          "bytes": 129305,
+          "seconds": 2.39,
+          "file": "snapshots/20261224T180000Z-20261225T120000Z/pression.png"
         }
       }
     },
@@ -104,17 +83,17 @@
           "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
           "style": "UV__HEIGHT__BEAUF_NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 228840,
-          "seconds": 3.06,
-          "file": "snapshots/20261224T120000Z-20261225T180000Z/vent.png"
+          "bytes": 228141,
+          "seconds": 2.75,
+          "file": "snapshots/20261224T180000Z-20261225T180000Z/vent.png"
         },
         "pression": {
           "layer": "PRESSURE__MEAN_SEA_LEVEL",
           "style": "P__SEA__NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 123796,
-          "seconds": 5.82,
-          "file": "snapshots/20261224T120000Z-20261225T180000Z/pression.png"
+          "bytes": 121000,
+          "seconds": 2.4,
+          "file": "snapshots/20261224T180000Z-20261225T180000Z/pression.png"
         }
       }
     },
@@ -125,17 +104,17 @@
           "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
           "style": "UV__HEIGHT__BEAUF_NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 230342,
-          "seconds": 3.34,
-          "file": "snapshots/20261224T120000Z-20261226T000000Z/vent.png"
+          "bytes": 229933,
+          "seconds": 2.77,
+          "file": "snapshots/20261224T180000Z-20261226T000000Z/vent.png"
         },
         "pression": {
           "layer": "PRESSURE__MEAN_SEA_LEVEL",
           "style": "P__SEA__NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 127818,
-          "seconds": 2.56,
-          "file": "snapshots/20261224T120000Z-20261226T000000Z/pression.png"
+          "bytes": 126733,
+          "seconds": 2.39,
+          "file": "snapshots/20261224T180000Z-20261226T000000Z/pression.png"
         }
       }
     },
@@ -146,17 +125,17 @@
           "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
           "style": "UV__HEIGHT__BEAUF_NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 233192,
-          "seconds": 3.01,
-          "file": "snapshots/20261224T120000Z-20261226T060000Z/vent.png"
+          "bytes": 235837,
+          "seconds": 2.69,
+          "file": "snapshots/20261224T180000Z-20261226T060000Z/vent.png"
         },
         "pression": {
           "layer": "PRESSURE__MEAN_SEA_LEVEL",
           "style": "P__SEA__NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 133369,
-          "seconds": 2.78,
-          "file": "snapshots/20261224T120000Z-20261226T060000Z/pression.png"
+          "bytes": 130074,
+          "seconds": 2.39,
+          "file": "snapshots/20261224T180000Z-20261226T060000Z/pression.png"
         }
       }
     },
@@ -167,17 +146,17 @@
           "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
           "style": "UV__HEIGHT__BEAUF_NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 231736,
-          "seconds": 3.21,
-          "file": "snapshots/20261224T120000Z-20261226T120000Z/vent.png"
+          "bytes": 233340,
+          "seconds": 2.71,
+          "file": "snapshots/20261224T180000Z-20261226T120000Z/vent.png"
         },
         "pression": {
           "layer": "PRESSURE__MEAN_SEA_LEVEL",
           "style": "P__SEA__NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 132454,
-          "seconds": 2.66,
-          "file": "snapshots/20261224T120000Z-20261226T120000Z/pression.png"
+          "bytes": 130985,
+          "seconds": 2.44,
+          "file": "snapshots/20261224T180000Z-20261226T120000Z/pression.png"
         }
       }
     },
@@ -188,38 +167,59 @@
           "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
           "style": "UV__HEIGHT__BEAUF_NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 229117,
-          "seconds": 36.99,
-          "file": "snapshots/20261224T120000Z-20261226T180000Z/vent.png"
+          "bytes": 228904,
+          "seconds": 2.71,
+          "file": "snapshots/20261224T180000Z-20261226T180000Z/vent.png"
         },
         "pression": {
           "layer": "PRESSURE__MEAN_SEA_LEVEL",
           "style": "P__SEA__NO_SHADING",
           "crs_source": "EPSG:4326",
-          "bytes": 113349,
-          "seconds": 3.67,
-          "file": "snapshots/20261224T120000Z-20261226T180000Z/pression.png"
+          "bytes": 119507,
+          "seconds": 2.38,
+          "file": "snapshots/20261224T180000Z-20261226T180000Z/pression.png"
+        }
+      }
+    },
+    {
+      "validite": "2026-12-27T00:00:00Z",
+      "layers": {
+        "vent": {
+          "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
+          "style": "UV__HEIGHT__BEAUF_NO_SHADING",
+          "crs_source": "EPSG:4326",
+          "bytes": 228091,
+          "seconds": 2.89,
+          "file": "snapshots/20261224T180000Z-20261227T000000Z/vent.png"
+        },
+        "pression": {
+          "layer": "PRESSURE__MEAN_SEA_LEVEL",
+          "style": "P__SEA__NO_SHADING",
+          "crs_source": "EPSG:4326",
+          "bytes": 127011,
+          "seconds": 2.42,
+          "file": "snapshots/20261224T180000Z-20261227T000000Z/pression.png"
         }
       }
     }
   ],
-  "validite": "2026-12-24T18:00:00Z",
+  "validite": "2026-12-25T00:00:00Z",
   "layers": {
     "vent": {
       "layer": "WIND__SPECIFIC_HEIGHT_LEVEL_ABOVE_GROUND",
       "style": "UV__HEIGHT__BEAUF_NO_SHADING",
       "crs_source": "EPSG:4326",
-      "bytes": 228427,
-      "seconds": 3.28,
-      "file": "snapshots/20261224T120000Z-20261224T180000Z/vent.png"
+      "bytes": 219287,
+      "seconds": 2.9,
+      "file": "snapshots/20261224T180000Z-20261225T000000Z/vent.png"
     },
     "pression": {
       "layer": "PRESSURE__MEAN_SEA_LEVEL",
       "style": "P__SEA__NO_SHADING",
       "crs_source": "EPSG:4326",
-      "bytes": 129914,
-      "seconds": 2.79,
-      "file": "snapshots/20261224T120000Z-20261224T180000Z/pression.png"
+      "bytes": 124644,
+      "seconds": 2.37,
+      "file": "snapshots/20261224T180000Z-20261225T000000Z/pression.png"
     }
   }
 }
